@@ -1,0 +1,63 @@
+# Publishes the site when a pull request from a deploy/* branch is merged into main.
+# The site has no build step: it only packs the static files and sends them over SSH.
+# Server address, key and host fingerprint are repository secrets (VM_HOST, VM_SSH_KEY, VM_KNOWN_HOSTS).
+# On the server the key can only hand over the package: the site folder is swapped in one go, the new page is
+# checked and, if it does not answer, the previous version comes back.
+name: deploy
+
+on:
+  pull_request:
+    types: [closed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: >-
+      github.event.pull_request.merged == true &&
+      startsWith(github.event.pull_request.head.ref, 'deploy/') &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.merge_commit_sha }}
+          persist-credentials: false
+
+      - name: Build package
+        run: |
+          set -euo pipefail
+          # Everything the site serves: the repository minus Git, CI, documentation and test files.
+          # The root folder of the package is dropped on extraction.
+          mkdir ../orcamento-site
+          rsync -a --exclude='.git*' --exclude='.github' --exclude='.claude' --exclude='README.md' --exclude='docs' --exclude='tests' ./ ../orcamento-site/
+          # The server refuses a package without these files; fail here first, before anything is sent.
+          for f in index.html sw.js manifest.webmanifest; do
+            test -s "../orcamento-site/$f" || { echo "missing $f"; exit 1; }
+          done
+          echo "${GITHUB_SHA::7} (PR #${{ github.event.pull_request.number }})" > ../orcamento-site/VERSAO
+          tar -czf orcamento.tar.gz -C .. orcamento-site
+          ls -lh orcamento.tar.gz
+
+      - name: Send to the server
+        env:
+          VM_HOST: ${{ secrets.VM_HOST }}
+          VM_SSH_KEY: ${{ secrets.VM_SSH_KEY }}
+          VM_KNOWN_HOSTS: ${{ secrets.VM_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$VM_SSH_KEY" > ~/.ssh/deploy
+          chmod 600 ~/.ssh/deploy
+          printf '%s\n' "$VM_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          # The key only accepts the site package on standard input.
+          ssh -i ~/.ssh/deploy -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            -o ServerAliveInterval=30 "deploy@$VM_HOST" < orcamento.tar.gz
+          rm -f ~/.ssh/deploy
