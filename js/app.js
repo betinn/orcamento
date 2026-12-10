@@ -286,7 +286,7 @@ async function telaDocumento(id) {
       ${doc.situacao !== 'pago' ? '<button class="botao secundario destaque" data-acao="pago">Marcar como pago</button>' : ''}
       <div class="miudas">
         <button class="botao-texto" data-acao="duplicar">Duplicar</button>
-        ${doc.situacao !== 'pago' ? '<button class="botao-texto" data-acao="editar">Editar</button>' : ''}
+        ${doc.situacao !== 'pago' ? '<button class="botao-texto" data-acao="editar">Editar</button>' : '<button class="botao-texto" data-acao="desfaz-pago">Desmarcar como pago</button>'}
         <button class="botao-texto perigo" data-acao="apagar">Apagar</button>
       </div>
     </div>`;
@@ -407,7 +407,7 @@ const acoes = {
     if (doc.situacao === 'pago') return;
     const quando = new Date().toISOString();
     await db.salva('documentos', {
-      ...doc, situacao: 'pago', pagoEm: quando, aprovadoEm: doc.aprovadoEm || quando,
+      ...doc, situacao: 'pago', situacaoAntesDoPago: doc.situacao, pagoEm: quando, aprovadoEm: doc.aprovadoEm || quando,
       numeroRecibo: await db.proximoNumero('REC'),
     });
     evento('pago');
@@ -415,6 +415,20 @@ const acoes = {
     recemGerado = null;
     await desenhaTela();
     recado('Recibo pronto.');
+    scrollTo(0, 0);
+  },
+  // O número do recibo desfeito não volta: se o documento for pago de novo, sai um número novo.
+  async 'desfaz-pago'() {
+    const doc = await db.um('documentos', app.dataset.doc);
+    if (doc.situacao !== 'pago') return;
+    if (!confirm(`Desmarcar como pago? O recibo ${codigo('REC', doc.numeroRecibo)} deixa de existir.`)) return;
+    const antes = doc.situacaoAntesDoPago === 'aprovado' ? 'aprovado' : 'orcamento';
+    await db.salva('documentos', {
+      ...doc, situacao: antes, situacaoAntesDoPago: null, pagoEm: null, numeroRecibo: null,
+      aprovadoEm: antes === 'aprovado' ? doc.aprovadoEm : null,
+    });
+    await desenhaTela();
+    recado('Voltou a ser ' + (antes === 'aprovado' ? 'aprovado.' : 'orçamento.'));
     scrollTo(0, 0);
   },
   async duplicar() {
