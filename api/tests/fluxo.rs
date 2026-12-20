@@ -61,7 +61,10 @@ impl Rede for Falsa {
         // Não liga para maiúsculas no transaction_nsu, como a de verdade pode não ligar.
         let r = match m.pagos.get(&t("transaction_nsu").to_lowercase()) {
             Some((tag, nsu, valor)) if *tag == t("handle") && *nsu == t("order_nsu") => json!({
-                "success": true, "paid": true, "amount": valor, "paid_amount": valor + 10, "installments": 1, "capture_method": "pix"
+                "success": true, "paid": true, "amount": valor,
+                // Transação "parcial-…": cobrança do valor certo, paga só com R$ 1,00.
+                "paid_amount": if t("transaction_nsu").starts_with("parcial") { 100 } else { valor + 10 },
+                "installments": 1, "capture_method": "pix"
             }),
             _ => json!({ "success": false, "paid": false }),
         };
@@ -422,6 +425,23 @@ fn valor_menor_nao_da_baixa_e_aparece() {
     assert_eq!(avisos(&m.sincroniza(&e)), ["menor"], "outra empresa não apaga o aviso");
     m.ok("POST", &visto, &e, NADA);
     assert!(avisos(&m.sincroniza(&e)).is_empty());
+}
+
+#[test]
+fn cobranca_certa_paga_em_parte_nao_da_baixa() {
+    let m = mesa();
+    let e = m.empresa_com_tag("loja");
+    let link = m.publica(&e, "doc-00001", 1000);
+    m.aprova(&link);
+    let nsu = m.abre_pagamento(&link);
+    m.paga("loja", &nsu, "parcial-1", 1500);
+    let s = m.sincroniza(&e);
+    assert_eq!(s["orcamentos"][0]["pago"], NADA);
+    assert_eq!(avisos(&s), ["menor"]);
+    let aviso = &s["avisos"][0];
+    assert_eq!((aviso["valor"].as_i64(), aviso["cobrado"].as_i64()), (Some(100), Some(1500)));
+    m.paga("loja", &nsu, "inteira", 1500);
+    assert_eq!(m.visto(&link)["situacao"], "pago");
 }
 
 #[test]
@@ -903,6 +923,8 @@ fn compra_vencimento_e_renovacao_do_pro() {
     m.paga("dono", &nsu, "barata", 100);
     assert_eq!(m.pro_ate(&e), 0);
     assert_eq!(avisos(&m.sincroniza(&e)), ["menor"]);
+    m.paga("dono", &nsu, "parcial-pro", 1500);
+    assert_eq!(m.pro_ate(&e), 0);
 
     m.paga("dono", &nsu, "certa", 1500);
     let um_mes = m.pro_ate(&e);

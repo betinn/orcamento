@@ -126,9 +126,10 @@ pub fn confere(rede: &dyn Rede, base: &str, tag: &str, order_nsu: &str, transact
     let v: Value = serde_json::from_str(&texto).unwrap_or_default();
     match status {
         200..300 if v["paid"] == true && v["success"] != false => match v["amount"].as_i64() {
-            Some(valor) => Conferencia::Pago {
-                valor,
-                valor_pago: v["paid_amount"].as_i64().unwrap_or(valor),
+            // Vale o menor dos dois: nem cobrança barata nem cobrança paga em parte dá baixa. O pago pode vir maior, com juros.
+            Some(cobrado) => Conferencia::Pago {
+                valor: cobrado.min(v["paid_amount"].as_i64().unwrap_or(cobrado)),
+                valor_pago: v["paid_amount"].as_i64().unwrap_or(cobrado),
                 parcelas: v["installments"].as_i64().unwrap_or(1),
                 metodo: if v["capture_method"] == "pix" {
                     "PIX"
