@@ -165,7 +165,6 @@ h1 + .campo, h1 + .lista { margin-top: 20px; }
 .nota { margin: 10px 0; color: var(--suave); font-size: 14px; }
 .nota a { color: var(--marca); }
 .nota.centro, .centro { text-align: center; }
-.nota.espaco { margin-top: 18px; }
 .aviso.atencao { border-left-color: #c77d00; background: #fffaf0; }
 .aviso + :is(.botao.grande, .acoes) { margin-top: 16px; }
 .acoes.principal { margin-top: 0; }

@@ -37,7 +37,6 @@ async function telaInicio() {
   // Quem já usa cai direto na lista. O texto de apresentação é só para quem chega.
   apresentacao.hidden = docs.length > 0;
   try { localStorage.setItem('usa', docs.length ? '1' : ''); } catch { /* só evita um piscar na próxima abertura */ }
-  const avisado = await db.config('avisoDoAparelho', false);
   const avisos = await telasDoPro.avisosDoInicio();
   if (!docs.length) { app.innerHTML = avisos; return; }
   const linha = (d) => {
@@ -54,11 +53,7 @@ async function telaInicio() {
     ${avisos}
     <button class="botao primario grande" data-acao="novo">Novo orçamento</button>
     <div class="miudas"><button class="botao-texto" data-acao="novo-recibo">Novo recibo</button></div>
-    ${avisado ? '' : `
-      <div class="aviso">
-        <p>Seus documentos ficam neste aparelho. Para guardar uma cópia, use “Exportar meus dados” em Seus dados.</p>
-        <button class="botao-texto" data-acao="entendi">Entendi</button>
-      </div>`}
+    ${await telasDoPro.ondeFicam()}
     <h2 class="titulo-secao">Documentos</h2><ul class="lista">${docs.map(linha).join('')}</ul>`;
 }
 
@@ -72,7 +67,10 @@ function passos(atual) {
 
 async function telaCliente() {
   rascunho ??= rascunhoNovo();
-  const clientes = (await db.todos('clientes')).sort((a, b) => String(b.atualizadoEm).localeCompare(String(a.atualizadoEm)));
+  // Dois aparelhos podem ter criado o mesmo cliente: na lista aparece um só.
+  const nomes = new Set();
+  const clientes = (await db.todos('clientes')).sort((a, b) => String(b.atualizadoEm).localeCompare(String(a.atualizadoEm)))
+    .filter((c) => !nomes.has(c.nome.toLowerCase()) && nomes.add(c.nome.toLowerCase()));
   app.innerHTML = `
     ${passos(0)}
     <form id="f-cliente" novalidate>
@@ -280,7 +278,7 @@ function blocoDoLink(doc) {
           <button class="botao-texto" data-acao="copiar-link">Copiar link</button>
           <a class="botao-texto" href="${e(link.url)}#previa" target="_blank" rel="noopener">Ver como o cliente vê</a>
           <button class="botao-texto" data-acao="desativar-link">Desativar link</button>` : '<button class="botao-texto" data-acao="ativar-link">Ativar link</button>'}
-        <button class="botao-texto perigo" data-acao="apagar-link">Apagar do servidor</button>
+        <button class="botao-texto perigo" data-acao="apagar-link">Apagar link</button>
       </details>`
     : '<p class="nota centro">O cliente vê, aprova e paga pelo link. Para isso, este orçamento vai para o nosso servidor. <a href="/privacidade.html">Privacidade</a></p>'}`;
 }
@@ -446,7 +444,6 @@ const acoes = {
   ...telasDoPro.acoes,
   novo() { rascunho = rascunhoNovo(); ir('/novo/cliente'); },
   'novo-recibo'() { rascunho = { ...rascunhoNovo(), soRecibo: true, validadeDias: 0 }; ir('/novo/cliente'); },
-  async entendi() { await db.guardaConfig('avisoDoAparelho', true); desenhaTela(); },
   async 'escolhe-cliente'(el) {
     const c = await db.um('clientes', el.dataset.id);
     rascunho.cliente = { id: c.id, nome: c.nome, telefone: c.telefone || '' };
@@ -487,10 +484,10 @@ const acoes = {
   },
   async 'ativar-link'() { await nuvem.mudaAtivo(app.dataset.doc, true); await desenhaTela(); recado('Link ativado.'); },
   async 'apagar-link'() {
-    if (!confirm('Apagar este orçamento do servidor? O link para de abrir de vez. O documento continua neste aparelho.')) return;
+    if (!confirm('Apagar o link? Ele para de abrir de vez. O orçamento continua nos seus documentos.')) return;
     await nuvem.apagaDoServidor(app.dataset.doc);
     await desenhaTela();
-    recado('Apagado do servidor.');
+    recado('Link apagado.');
   },
   async 'recibo-visto'() { await db.muda('documentos', app.dataset.doc, (d) => ({ ...d, reciboSemValor: null })); await desenhaTela(); },
   async aprovado() {
@@ -549,9 +546,10 @@ const acoes = {
   async apagar() {
     const doc = await db.um('documentos', app.dataset.doc);
     const doLink = doc.link ? ' O link para de abrir.' : '';
-    if (!confirm(`Apagar ${codigoDoDocumento(doc)} de ${doc.cliente.nome}?${doLink}`)) return;
+    const daConta = await nuvem.temConta() ? ' Ele some de todos os seus aparelhos.' : '';
+    if (!confirm(`Apagar ${codigoDoDocumento(doc)} de ${doc.cliente.nome}?${doLink}${daConta}`)) return;
+    await nuvem.anotaApagado(doc);
     await db.apaga('documentos', doc.id);
-    if (doc.link) await nuvem.apagaDepois(doc.id);
     ir('/', true);
   },
   async exporta() {
@@ -574,6 +572,7 @@ app.addEventListener('click', async (ev) => {
   try { if (await acoes[el.dataset.acao]?.(el) === true) await desenhaTela(); }
   catch (erro) { falhou(erro); }
   finally { ocupado = false; }
+  void salvaNaConta();
 });
 
 async function enviaFormulario(f) {
@@ -613,6 +612,7 @@ app.addEventListener('submit', async (ev) => {
   try { await enviaFormulario(ev.target); }
   catch (erro) { falhou(erro); }
   finally { ocupado = false; botao.disabled = false; }
+  void salvaNaConta();
 });
 
 app.addEventListener('input', (ev) => {
@@ -666,7 +666,7 @@ async function desenhaTela() {
   else if (rota === '/novo/dados') await telaDadosNoPasso();
   else if (rota.startsWith('/comecar/')) comecaCom(rota.slice(9));
   else if (rota === '/dados') await telaDados();
-  else if (rota === '/entrar') telasDoPro.telaEntrar('/dados');
+  else if (rota === '/entrar') telasDoPro.telaEntrar('/');
   else if (rota === '/pro/entrar') telasDoPro.telaEntrar('/pro');
   else if (rota === '/pro') await telasDoPro.telaPro();
   else if (rota === '/pro/pagamento') await telasDoPro.telaProPagamento();
@@ -688,14 +688,26 @@ function comecaCom(servico) {
 
 // Busca a situação ao abrir, ao voltar para a frente e ao voltar para a lista. Nunca interrompe quem está escrevendo.
 let ultimaBusca = 0;
+let tentaDeNovo = 0;
 async function atualiza(agora = false) {
   if (document.hidden || (!agora && Date.now() - ultimaBusca < 10000)) return;
   ultimaBusca = Date.now();
-  try {
-    const mudou = await nuvem.sincroniza();
-    const rota = location.hash.replace(/^#/, '') || '/';
-    if (mudou && !ocupado && (rota === '/' || rota.startsWith('/doc/'))) await desenhaTela();
-  } catch { /* sem internet: fica a última situação conhecida */ }
+  clearTimeout(tentaDeNovo);
+  const salvo = () => Promise.all([db.config('semSalvar'), db.config('desligado')]).then(String);
+  const antes = await salvo();
+  let mudou = false;
+  try { mudou = await nuvem.sincroniza(); }
+  catch { // sem internet: fica a última situação conhecida
+    if (await nuvem.temConta()) tentaDeNovo = setTimeout(() => void atualiza(true), 60000);
+  }
+  const rota = location.hash.replace(/^#/, '') || '/';
+  mudou ||= antes !== (await salvo());
+  if (mudou && !ocupado && (rota === '/' || rota.startsWith('/doc/'))) await desenhaTela();
+}
+
+// Depois de qualquer ação: se algo mudou aqui, vai logo para a conta.
+async function salvaNaConta() {
+  if (await nuvem.temConta() && await nuvem.quantoFalta()) await atualiza(true);
 }
 
 addEventListener('hashchange', async () => { await desenhaTela(); scrollTo(0, 0); await atualiza(); });

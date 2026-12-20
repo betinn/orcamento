@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use rusqlite::{Connection, OpenFlags, OptionalExtension, Transaction, params};
 
-const MIGRACOES: &[&str] = &[include_str!("migracoes/001.sql")];
+const MIGRACOES: &[&str] = &[include_str!("migracoes/001.sql"), include_str!("migracoes/002.sql")];
 
 pub fn abre(caminho: &str) -> rusqlite::Result<Connection> {
     prepara(Connection::open(caminho)?)

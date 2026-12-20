@@ -4,7 +4,8 @@ Orçamento e recibo no celular, em um minuto, para mandar ao cliente pelo WhatsA
 
 https://orcamento.rascunhos.app
 
-- Os documentos ficam no aparelho. Só o orçamento enviado por link vai para o servidor.
+- Sem entrar, os documentos ficam no aparelho e só o orçamento enviado por link vai para o servidor.
+- Com e-mail (grátis ou Pro), documentos, clientes e dados da empresa ficam salvos na conta e aparecem em todos os aparelhos.
 - Pelo link, o cliente aprova e paga. O pagamento usa a InfinitePay da própria empresa, e o recibo sai sozinho.
 - O Pro libera links sem limite, logo, cor e modelos, e tira o rodapé.
 
