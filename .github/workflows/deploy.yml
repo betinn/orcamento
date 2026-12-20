@@ -32,7 +32,8 @@ jobs:
           persist-credentials: false
 
       - name: Test and build
-        run: bash api/deploy/constroi.sh "${GITHUB_SHA::7} (PR #${{ github.event.pull_request.number }})"
+        run: |
+          bash api/deploy/constroi.sh "${GITHUB_SHA::7} (PR #${{ github.event.pull_request.number }})"
 
       - name: Build package
         run: |
