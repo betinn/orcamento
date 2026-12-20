@@ -1,0 +1,43 @@
+# /etc/systemd/system/orcamento-api.service
+# O binário é trocado pelo deploy. O banco fica em /var/lib/orcamento e o deploy não toca nele.
+
+[Unit]
+Description=Orcamento e recibo: API
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=orcamento
+Group=orcamento
+ExecStart=/usr/local/lib/orcamento/orcamento-api
+Environment=ORCAMENTO_ESCUTA=127.0.0.1:5100
+Environment=ORCAMENTO_BANCO=/var/lib/orcamento/orcamento.db
+# Só o root lê: ORCAMENTO_BREVO_CHAVE e ORCAMENTO_PRO_TAG.
+EnvironmentFile=-/etc/orcamento-api.env
+Restart=always
+RestartSec=2
+StateDirectory=orcamento
+StateDirectoryMode=0700
+UMask=0077
+
+Nice=5
+MemoryMax=64M
+TasksMax=24
+
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

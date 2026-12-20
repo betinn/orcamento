@@ -1,0 +1,59 @@
+/* Página do cliente. A cor da empresa chega por --cor, posta pelo cliente.js. */
+:root { --cor: #15305b; --cor-texto: #15305b; --sobre-cor: #fff; }
+.cliente main.miolo { max-width: 640px; padding-top: 0; }
+.centro { text-align: center; }
+
+.empresa {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 12px 14px; margin: 0 -20px; padding: 22px 20px 18px;
+  border-top: 6px solid var(--cor); background: var(--papel);
+}
+.empresa > div:not(.resumo) { flex: 1; min-width: 0; }
+.empresa .logo { width: 64px; height: 64px; object-fit: contain; }
+.empresa p { margin: 0; overflow-wrap: anywhere; }
+.empresa .nome { font-size: 19px; font-weight: 700; line-height: 1.25; }
+.empresa .contato { margin-top: 2px; color: var(--suave); font-size: 13.5px; }
+.empresa .resumo { flex: 0 0 100%; padding-top: 14px; border-top: 1px solid var(--linha); }
+.empresa h1 { font-size: 22px; color: var(--cor-texto); font-variant-numeric: tabular-nums; }
+.empresa .resumo p { color: var(--suave); font-size: 14.5px; }
+
+[data-modelo="faixa"] .empresa { border-top: 0; background: var(--cor); color: var(--sobre-cor); }
+[data-modelo="faixa"] .empresa :is(h1, .contato, .resumo p) { color: inherit; }
+[data-modelo="faixa"] .empresa .resumo { border-color: color-mix(in srgb, var(--sobre-cor) 30%, transparent); }
+[data-modelo="faixa"] .empresa .logo { padding: 5px; background: #fff; border-radius: 8px; }
+[data-modelo="simples"] .empresa { border-top: 0; border-bottom: 2px solid var(--cor); background: none; }
+[data-modelo="simples"] .empresa .resumo { border-top: 0; padding-top: 0; }
+
+.situacao { display: flex; align-items: center; gap: 10px; margin: 16px 0 0; padding: 12px 16px; border-radius: var(--raio); font-weight: 600; font-size: 15px; background: var(--ambar-claro); color: var(--ambar); }
+.situacao.pago, .situacao.aprovado { background: var(--verde-claro); color: #0b6647; }
+.situacao.vencido { background: #fdeceb; color: var(--perigo); }
+.situacao.espera { background: #e6ecf5; color: #15305b; }
+
+.papel { margin-top: 16px; padding: 4px 18px 18px; background: var(--papel); border: 1px solid var(--linha); border-radius: 12px; box-shadow: var(--sombra); }
+.itens { list-style: none; margin: 0; padding: 0; }
+.itens li { display: flex; justify-content: space-between; gap: 16px; padding: 14px 0; border-bottom: 1px solid var(--linha); }
+.itens .descricao { min-width: 0; overflow-wrap: anywhere; }
+.itens small { display: block; margin-top: 2px; color: var(--suave); font-size: 13.5px; }
+.itens strong { flex: none; font-weight: 600; font-variant-numeric: tabular-nums; }
+
+.papel dl { display: grid; gap: 6px 16px; margin: 14px 0 0; font-size: 15px; }
+.papel dt { color: var(--suave); }
+.papel dd { margin: 0; white-space: pre-line; overflow-wrap: anywhere; }
+.papel .contas { grid-template-columns: 1fr auto; }
+.papel .contas dd { text-align: right; font-variant-numeric: tabular-nums; }
+.papel .condicoes { grid-template-columns: auto 1fr; margin-top: 18px; }
+.cliente .total { margin: 16px 0 0; background: var(--cor); color: var(--sobre-cor); }
+.cliente .total span { color: inherit; }
+[data-modelo="simples"] .total { background: none; color: var(--tinta); border: 2px solid var(--cor); }
+[data-modelo="simples"] .papel { box-shadow: none; }
+
+.acao { margin-top: 20px; }
+.acao .folha { margin-top: 16px; }
+.cliente .botao.primario, .cliente .botao.primario:hover { background: var(--cor); color: var(--sobre-cor); }
+.cliente .botao.primario:hover { filter: brightness(.92); }
+.pix { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 20px; background: var(--papel); border: 1px solid var(--linha); border-radius: 12px; }
+.pix h2 { margin: 0; font-size: 17px; }
+.pix p { margin: 0; }
+.qr { width: 220px; height: 220px; image-rendering: pixelated; }
+
+.cliente footer { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 20px; margin-top: 28px; font-size: 13px; }
+.cliente footer a { padding: 8px 0; color: var(--suave); }

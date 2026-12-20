@@ -1,0 +1,5 @@
+# Os links dos clientes (/o/) não são indexados, mas não entram aqui: o buscador precisa abrir para ler o "noindex".
+User-agent: *
+Allow: /
+
+Sitemap: https://orcamento.rascunhos.app/sitemap.xml

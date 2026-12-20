@@ -3,25 +3,71 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Orçamento e recibo</title>
-  <meta name="description" content="Faça orçamento e recibo no celular e mande para o cliente pelo WhatsApp. Grátis, sem cadastro. Com QR Code do PIX.">
+  <title>Orçamento e recibo online grátis, com Pix</title>
+  <meta name="description" content="Faça orçamento e recibo no celular e mande pelo WhatsApp, em PDF, imagem ou link para o cliente aprovar e pagar. Grátis e sem cadastro.">
+  <link rel="canonical" href="https://orcamento.rascunhos.app/">
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="pt_BR">
+  <meta property="og:site_name" content="Orçamento e recibo">
+  <meta property="og:title" content="Orçamento e recibo online grátis, com Pix">
+  <meta property="og:description" content="Faça orçamento e recibo no celular e mande pelo WhatsApp, em PDF, imagem ou link para o cliente aprovar e pagar. Grátis e sem cadastro.">
+  <meta property="og:url" content="https://orcamento.rascunhos.app/">
+  <meta property="og:image" content="https://orcamento.rascunhos.app/imagens/og-inicio.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
   <meta name="theme-color" content="#15305b">
-  <link rel="manifest" href="manifest.webmanifest">
-  <link rel="icon" href="icones/icone.svg" type="image/svg+xml">
-  <link rel="apple-touch-icon" href="icones/icone-180.png">
-  <link rel="stylesheet" href="css/app.css">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icones/icone.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/icones/icone-180.png">
+  <link rel="stylesheet" href="/css/app.css">
+  <script src="/js/inicio.js"></script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebApplication","name":"Orçamento e recibo","url":"https://orcamento.rascunhos.app/","applicationCategory":"BusinessApplication","operatingSystem":"Qualquer um, pelo navegador","inLanguage":"pt-BR","offers":{"@type":"Offer","price":"0","priceCurrency":"BRL"}},{"@type":"FAQPage","mainEntity":[{"@type":"Question","name":"Precisa de cadastro?","acceptedAnswer":{"@type":"Answer","text":"Não. Abra e use. O e-mail só é pedido para assinar o Pro."}},{"@type":"Question","name":"Onde ficam meus documentos?","acceptedAnswer":{"@type":"Answer","text":"No seu aparelho. Só vai para o nosso servidor o orçamento que você enviar por link. Veja a privacidade."}},{"@type":"Question","name":"Como o cliente paga?","acceptedAnswer":{"@type":"Answer","text":"Com a chave Pix cadastrada, o documento sai com QR Code e “copia e cola”. Se você usa a InfinitePay, o cliente também paga pelo link, com Pix ou cartão, e o dinheiro cai direto na sua conta."}},{"@type":"Question","name":"Funciona sem internet?","acceptedAnswer":{"@type":"Answer","text":"Sim, depois da primeira visita. Só o envio por link, o pagamento online e o Pro precisam de conexão."}}]}]}</script>
 </head>
 <body>
   <header class="topo">
     <div class="miolo">
-      <a class="marca" href="#/"><img src="icones/icone.svg" alt="" width="28" height="28"><span>Orçamento e recibo</span></a>
+      <a class="marca" href="/"><img src="/icones/icone.svg" alt="" width="28" height="28"><span>Orçamento e recibo</span></a>
       <a class="topo-link" href="#/dados">Seus dados</a>
     </div>
   </header>
   <main id="app" class="miolo" tabindex="-1"></main>
-  <footer class="base miolo"><a href="privacidade.html">Privacidade</a></footer>
+  <div id="apresentacao" class="miolo entrada">
+    <h1>Orçamento e recibo online, grátis</h1>
+    <p class="chamada">Faça no celular, em um minuto, e mande para o cliente pelo WhatsApp.</p>
+    <div class="acoes">
+      <a class="botao primario grande" href="#/comecar/orcamento">Novo orçamento</a>
+      <a class="botao secundario grande" href="#/novo/recibo">Novo recibo</a>
+    </div>
+    <h2>Como funciona</h2>
+    <ol>
+      <li>Escreva o cliente, os itens e os valores. O total e o número saem sozinhos.</li>
+      <li>Envie em PDF, em imagem ou por um link. Pelo link, o cliente vê os itens e aprova com o nome dele.</li>
+      <li>Quando ele pagar, o orçamento vira recibo, com o valor por extenso.</li>
+    </ol>
+    <h2>Grátis e Pro</h2>
+    <p><strong>Grátis:</strong> orçamentos e recibos sem limite, em PDF e imagem, com QR Code do Pix, e 3 links por mês.</p>
+    <p><strong>Pro:</strong> links sem limite, sua logo, a cor da sua empresa, 3 modelos de documento e sem o nosso rodapé. <a href="#/pro">Ver o preço</a></p>
+    <h2>Dúvidas</h2>
+    <h3>Precisa de cadastro?</h3>
+    <p>Não. Abra e use. O e-mail só é pedido para assinar o Pro.</p>
+    <h3>Onde ficam meus documentos?</h3>
+    <p>No seu aparelho. Só vai para o nosso servidor o orçamento que você enviar por link. Veja a <a href="/privacidade.html">privacidade</a>.</p>
+    <h3>Como o cliente paga?</h3>
+    <p>Com a chave Pix cadastrada, o documento sai com QR Code e “copia e cola”. Se você usa a InfinitePay, o cliente também paga pelo link, com Pix ou cartão, e o dinheiro cai direto na sua conta.</p>
+    <h3>Funciona sem internet?</h3>
+    <p>Sim, depois da primeira visita. Só o envio por link, o pagamento online e o Pro precisam de conexão.</p>
+    <nav class="mais" aria-label="Outras páginas">
+    <a href="/recibo/">Recibo online</a>
+    <a href="/modelo-de-orcamento/">Modelo de orçamento</a>
+    <a href="/orcamento-ar-condicionado/">Orçamento de ar-condicionado</a>
+    <a href="/orcamento-eletricista/">Orçamento de eletricista</a>
+    <a href="/orcamento-pintura/">Orçamento de pintura</a>
+  </nav>
+  </div>
+  <footer class="base miolo"><a href="/privacidade.html">Privacidade</a><a href="/termos.html">Termos</a></footer>
   <div id="recado" class="recado" role="status" aria-live="polite" hidden></div>
-  <noscript><p class="miolo">Este app precisa de JavaScript para funcionar.</p></noscript>
-  <script type="module" src="js/app.js"></script>
+  <noscript><p class="miolo">Para criar documentos, ligue o JavaScript do navegador.</p></noscript>
+  <script type="module" src="/js/app.js"></script>
 </body>
 </html>

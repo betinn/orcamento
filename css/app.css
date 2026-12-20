@@ -19,6 +19,10 @@
 
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
+/* Some da tela, mas o teclado e o leitor de tela continuam alcançando. */
+.escondido { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+label:has(> .escondido) { position: relative; }
+label:has(> .escondido:focus-visible) { outline: 3px solid #6f9bea; outline-offset: 2px; }
 
 html { -webkit-text-size-adjust: 100%; }
 
@@ -144,6 +148,7 @@ h1 + .campo, h1 + .lista { margin-top: 20px; }
   display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 650;
   background: var(--marca-clara); color: var(--marca); white-space: nowrap;
 }
+.selo.aberto { background: #e8eefc; color: #2748a0; }
 .selo.aprovado { background: var(--ambar-claro); color: var(--ambar); }
 .selo.pago { background: var(--verde-claro); color: var(--verde); }
 
@@ -155,6 +160,24 @@ h1 + .campo, h1 + .lista { margin-top: 20px; }
 }
 .aviso p { margin: 0; }
 .aviso .botao-texto { color: var(--marca); padding-left: 0; }
+
+/* Notas */
+.nota { margin: 10px 0; color: var(--suave); font-size: 14px; }
+.nota a { color: var(--marca); }
+.nota.centro, .centro { text-align: center; }
+.nota.espaco { margin-top: 18px; }
+.aviso.atencao { border-left-color: #c77d00; background: #fffaf0; }
+.aviso + :is(.botao.grande, .acoes) { margin-top: 16px; }
+.acoes.principal { margin-top: 0; }
+.acoes:disabled, .botao:disabled { opacity: .6; cursor: default; }
+.opcoes > .botao-texto { display: block; width: 100%; padding-left: 0; text-align: left; border-top: 1px solid var(--linha); border-radius: 0; color: var(--marca); }
+.opcoes > .botao-texto.perigo { color: var(--perigo); }
+.nota.centro + .opcoes { margin: 0 0 16px; }
+.nota + .folha, .opcoes + .alterna { margin-top: 16px; }
+
+.gira { display: inline-block; flex: none; width: 18px; height: 18px; border: 3px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: gira 1s linear infinite; }
+.centro > .gira { width: 32px; height: 32px; margin: 32px 0 20px; color: var(--marca); }
+@keyframes gira { to { transform: rotate(1turn); } }
 
 /* Itens */
 .item {
@@ -185,7 +208,27 @@ h1 + .campo, h1 + .lista { margin-top: 20px; }
 .total strong { font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
 .total + .acoes { margin-top: 12px; }
 
-/* Seus dados */
+/* Seus dados, conta e Pro */
+.com-prefixo.esquerda input { text-align: left; padding-left: 30px; }
+#passos-tag { margin: 0 0 12px; }
+#passos-tag ol { margin: 0 0 14px; padding-left: 20px; font-size: 15px; }
+.codigo { text-align: center; font-size: 24px !important; letter-spacing: .3em; font-variant-numeric: tabular-nums; }
+.campo input[type=color] { width: 96px; padding: 4px; cursor: pointer; }
+.modelos { border: 0; padding: 0; }
+.modelos legend { padding: 0; margin-bottom: 6px; }
+.alterna label { flex: 1; position: relative; }
+.alterna label input { position: absolute; inset: 0; margin: 0; min-height: 0; opacity: 0; cursor: pointer; }
+.alterna label span { display: grid; place-items: center; min-height: 40px; border-radius: 8px; font-size: 15px; font-weight: 600; color: var(--suave); }
+.alterna label input:checked + span { background: var(--papel); color: var(--tinta); box-shadow: var(--sombra); }
+.alterna label input:focus-visible + span { outline: 3px solid #6f9bea; }
+.vantagens { margin: 0 0 20px; padding: 0; list-style: none; }
+.vantagens li { position: relative; padding: 7px 0 7px 28px; }
+.vantagens li::before { content: ""; position: absolute; left: 6px; top: 11px; width: 6px; height: 11px; border: solid var(--verde); border-width: 0 2.5px 2.5px 0; transform: rotate(42deg); }
+.precos { font-size: 17px; margin: 0; }
+.botao.plano { display: flex; flex-wrap: wrap; justify-content: space-between; min-height: 60px; padding: 8px 20px; }
+.botao.plano small { flex: 0 0 100%; margin-top: -8px; text-align: left; font-weight: 400; font-size: 13.5px; }
+.destaque-nota { margin: 20px 0 8px; padding: 14px 16px; background: var(--ambar-claro); color: #5f3f00; border-radius: var(--raio); font-size: 15px; }
+
 .logo-linha { display: flex; align-items: center; gap: 12px; margin-top: 8px; }
 .logo-linha img { width: 56px; height: 56px; object-fit: contain; background: var(--papel); border: 1px solid var(--linha); border-radius: 8px; }
 .bloco { margin-top: 8px; }
@@ -214,7 +257,8 @@ h1 + .campo, h1 + .lista { margin-top: 20px; }
 
 /* Rodapé e recado */
 .base.miolo { padding-top: 8px; padding-bottom: calc(28px + env(safe-area-inset-bottom)); text-align: center; }
-.base a { color: var(--suave); font-size: 13px; }
+.base a + a { margin-left: 16px; }
+.base a { display: inline-block; padding: 8px 0; color: var(--suave); font-size: 13px; }
 
 .recado {
   position: fixed; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom)); transform: translateX(-50%);
@@ -222,7 +266,28 @@ h1 + .campo, h1 + .lista { margin-top: 20px; }
   border-radius: var(--raio); font-size: 15px; font-weight: 500; box-shadow: 0 8px 24px rgba(17, 24, 39, .25); z-index: 10;
 }
 
-/* Página de texto (privacidade) */
+/* Apresentação e páginas de entrada */
+html.usa #apresentacao { display: none; }
+.entrada { padding-bottom: 8px; }
+main.miolo:empty { padding: 0; }
+main.miolo:empty + .entrada, main.entrada { padding-top: 28px; }
+.entrada h1 { font-size: 28px; margin-bottom: 8px; text-wrap: balance; }
+.entrada .chamada { margin: 0 0 20px; color: #374151; font-size: 17px; }
+.entrada .acoes { margin-top: 0; }
+.entrada h2 { margin: 36px 0 8px; font-size: 19px; letter-spacing: -.01em; }
+.entrada h3 { margin: 18px 0 2px; font-size: 16px; }
+.entrada :is(p, li) { color: #374151; }
+.entrada h3 + p { margin-top: 2px; }
+.entrada ul, .entrada ol { padding-left: 20px; }
+.entrada li { margin: 6px 0; }
+.entrada :is(p, li) a:not(.botao), .texto a { color: var(--marca); }
+.entrada figure { margin: 28px 0 0; }
+.entrada figure img { display: block; width: 100%; height: auto; border: 1px solid var(--linha); border-radius: 6px; box-shadow: 0 8px 24px rgba(17, 24, 39, .10); }
+.entrada figcaption { margin-top: 8px; color: var(--suave); font-size: 13.5px; text-align: center; }
+.mais { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 18px; margin: 32px auto 4px; padding-top: 16px; border-top: 1px solid var(--linha); }
+.mais a { padding: 8px 0; color: var(--suave); font-size: 14px; }
+
+/* Páginas de texto (privacidade e termos) */
 .texto h1 { margin-bottom: 16px; }
 .texto h2 { font-size: 17px; margin: 24px 0 6px; }
 .texto p, .texto li { color: #374151; }

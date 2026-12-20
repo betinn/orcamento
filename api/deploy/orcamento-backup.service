@@ -1,0 +1,24 @@
+# /etc/systemd/system/orcamento-backup.service
+# Cópia do banco com o serviço ligado. O comando confere a cópia e guarda as 14 últimas.
+
+[Unit]
+Description=Orcamento e recibo: copia do banco
+
+[Service]
+Type=oneshot
+User=orcamento
+Group=orcamento
+Environment=ORCAMENTO_BANCO=/var/lib/orcamento/orcamento.db
+ExecStart=/usr/local/lib/orcamento/orcamento-api backup /var/backups/orcamento
+StateDirectory=orcamento
+StateDirectoryMode=0700
+UMask=0077
+MemoryMax=64M
+Nice=10
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ReadWritePaths=/var/backups/orcamento
+ProtectHome=yes
+PrivateTmp=yes
+PrivateNetwork=yes

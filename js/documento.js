@@ -4,7 +4,11 @@ import { brl, numero, totais, codigo, dataBR, dataLonga, maisDias, telefone, cpf
 import { valorPorExtenso } from './extenso.js';
 import { brCode } from './pix.js';
 import { qrcode } from './qr.js';
-import { liberado, rodapeDoDocumento } from './plano.js';
+import { RODAPE } from './plano.js';
+import { MARCA, legivel, sobre } from './cores.js';
+import { codigoDoRecibo, emitidoEm, temRecibo } from './situacao.js';
+
+export { temRecibo };
 
 const L = 1240;          // largura em pixels (A4 a 150 dpi)
 const M = 88;            // margem
@@ -14,7 +18,6 @@ const SUAVE = '#5b6472';
 const CLARO = '#8a93a0';
 const LINHA = '#dfe3e8';
 const FUNDO = '#f3f5f8';
-const MARCA = '#15305b';
 const FAMILIA = 'system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
 const MONO = 'ui-monospace, "SF Mono", Menlo, Consolas, "Roboto Mono", monospace';
 
@@ -101,23 +104,30 @@ function paragrafo(ctx, trechos, x, y, largura, tamanho, entrelinha) {
 }
 
 function pinta(ctx, d, alturaMinima) {
-  const { doc, dados, recibo } = d;
+  const { doc, dados, recibo, modelo, cor } = d;
+  const corDoTexto = legivel(cor);
+  const simples = modelo === 'simples';
+  const faixa = modelo === 'faixa';
   const { subtotal, desconto, total } = totais(doc);
   const direita = L - M;
   ctx.textBaseline = 'alphabetic';
+  const fundo = () => { ctx.fillStyle = FUNDO; if (!simples) ctx.fill(); };
 
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, L, ctx.canvas.height);
-  ctx.fillStyle = MARCA;
-  ctx.fillRect(0, 0, L, 14);
+  if (modelo === 'classico') { ctx.fillStyle = cor; ctx.fillRect(0, 0, L, 14); }
+  if (faixa) { ctx.fillStyle = cor; ctx.fillRect(0, 0, L, d.alturaDaFaixa || 0); }
 
   // Cabeçalho: quem emite à esquerda, tipo e número à direita
-  const topo = 92;
+  const topo = faixa ? 64 : 92;
+  const tintaDoTopo = faixa ? sobre(cor) : TINTA;
+  const suaveDoTopo = faixa ? sobre(cor) : SUAVE;
   let x = M;
   let baseEsquerda = topo;
   if (d.logo) {
     const escala = Math.min(128 / d.logo.width, 128 / d.logo.height, 1);
     const w = d.logo.width * escala, h = d.logo.height * escala;
+    if (faixa) { retangulo(ctx, x - 12, topo - 12, w + 24, h + 24, 12); ctx.fillStyle = '#ffffff'; ctx.fill(); }
     ctx.drawImage(d.logo, x, topo, w, h);
     x += w + 28;
     baseEsquerda = topo + h;
@@ -125,7 +135,7 @@ function pinta(ctx, d, alturaMinima) {
   let ty = topo;
   const larguraDoNome = direita - x - 340;
   if (dados.nome) {
-    ctx.font = fonte(700, 36); ctx.fillStyle = TINTA; ctx.textAlign = 'left';
+    ctx.font = fonte(700, 36); ctx.fillStyle = tintaDoTopo; ctx.textAlign = 'left';
     for (const linha of quebra(ctx, dados.nome, larguraDoNome).slice(0, 2)) { ty += 38; ctx.fillText(linha, x, ty); ty += 6; }
     ty += 6;
   }
@@ -133,21 +143,23 @@ function pinta(ctx, d, alturaMinima) {
     dados.cpfCnpj ? rotuloCpfCnpj(dados.cpfCnpj) + ' ' + cpfCnpj(dados.cpfCnpj) : '',
     [telefone(dados.telefone), dados.cidade].filter(Boolean).join('  ·  '),
   ].filter(Boolean);
-  ctx.font = fonte(400, 23); ctx.fillStyle = SUAVE; ctx.textAlign = 'left';
+  ctx.font = fonte(400, 23); ctx.fillStyle = suaveDoTopo; ctx.textAlign = 'left';
   for (const linha of contato) { ty += 30; ctx.fillText(linha, x, ty); }
 
-  rotulo(ctx, recibo ? 'Recibo' : 'Orçamento', direita, topo + 20, MARCA, 'right');
-  ctx.font = fonte(700, 40); ctx.fillStyle = TINTA; ctx.textAlign = 'right';
-  ctx.fillText(recibo ? codigo('REC', doc.numeroRecibo) : codigo('ORC', doc.numero), direita, topo + 72);
-  ctx.font = fonte(400, 23); ctx.fillStyle = SUAVE;
-  ctx.fillText(dataLonga(recibo ? doc.pagoEm : doc.criadoEm), direita, topo + 108);
+  rotulo(ctx, recibo ? 'Recibo' : 'Orçamento', direita, topo + 20, faixa ? sobre(cor) : corDoTexto, 'right');
+  ctx.font = fonte(700, 40); ctx.fillStyle = tintaDoTopo; ctx.textAlign = 'right';
+  ctx.fillText(recibo ? codigoDoRecibo(doc) : codigo('ORC', doc.numero), direita, topo + 72);
+  ctx.font = fonte(400, 23); ctx.fillStyle = suaveDoTopo;
+  ctx.fillText(dataLonga(recibo ? doc.pagoEm : emitidoEm(doc)), direita, topo + 108);
 
   let y = Math.max(ty, baseEsquerda, topo + 108) + 44;
-  ctx.fillStyle = LINHA; ctx.fillRect(M, y, direita - M, 2);
+  if (faixa) d.alturaDaFaixa = y; // a altura só se sabe na primeira passada, a de medir
+  else { ctx.fillStyle = simples ? cor : LINHA; ctx.fillRect(M, y, direita - M, simples ? 3 : 2); }
   y += 56;
 
+  const forma = doc.formaPaga || doc.formaPagamento;
   if (recibo) {
-    retangulo(ctx, M, y - 8, direita - M, 124, 14); ctx.fillStyle = FUNDO; ctx.fill();
+    retangulo(ctx, M, y - 8, direita - M, 124, 14); fundo();
     rotulo(ctx, 'Valor recebido', M + 36, y + 62);
     ctx.font = fonte(700, 50); ctx.fillStyle = TINTA; ctx.textAlign = 'right';
     ctx.fillText(brl(total), direita - 36, y + 72);
@@ -158,7 +170,7 @@ function pinta(ctx, d, alturaMinima) {
     const trechos = [
       { t: 'Recebi de ' }, { t: doc.cliente.nome, b: true }, { t: ' a quantia de ' }, { t: brl(total), b: true },
       { t: ` (${valorPorExtenso(total)}) referente a ${referente}, em ${dataLonga(doc.pagoEm)}` },
-      { t: doc.formaPagamento ? `, via ${doc.formaPagamento}.` : '.' },
+      { t: forma ? `, via ${forma}.` : '.' },
     ];
     y = paragrafo(ctx, trechos, M, y, direita - M, 29, 46) + 70;
   } else {
@@ -170,7 +182,7 @@ function pinta(ctx, d, alturaMinima) {
     if (doc.validadeDias > 0) {
       rotulo(ctx, 'Válido até', direita, y, SUAVE, 'right');
       ctx.font = fonte(600, 30); ctx.fillStyle = TINTA; ctx.textAlign = 'right';
-      ctx.fillText(dataBR(maisDias(doc.criadoEm, doc.validadeDias)), direita, y + 42);
+      ctx.fillText(dataBR(maisDias(emitidoEm(doc), doc.validadeDias)), direita, y + 42);
     }
     y = cy + 30;
   }
@@ -178,7 +190,7 @@ function pinta(ctx, d, alturaMinima) {
   // Itens
   const colTotal = direita - 20, colUnitario = direita - 220, colQtd = direita - 420;
   const larguraDaDescricao = colQtd - 110 - (M + 20);
-  retangulo(ctx, M, y, direita - M, 52, 8); ctx.fillStyle = FUNDO; ctx.fill();
+  retangulo(ctx, M, y, direita - M, 52, 8); fundo();
   rotulo(ctx, recibo ? 'Referente a' : 'Descrição', M + 20, y + 33);
   rotulo(ctx, 'Qtd', colQtd, y + 33, SUAVE, 'right');
   rotulo(ctx, 'Unitário', colUnitario, y + 33, SUAVE, 'right');
@@ -211,9 +223,11 @@ function pinta(ctx, d, alturaMinima) {
     }
     y += 8;
   }
-  retangulo(ctx, direita - 460, y, 460, 80, 12); ctx.fillStyle = MARCA; ctx.fill();
-  rotulo(ctx, recibo ? 'Total pago' : 'Total', direita - 460 + 28, y + 48, '#c9d5ea');
-  ctx.font = fonte(700, 36); ctx.fillStyle = '#ffffff'; ctx.textAlign = 'right';
+  retangulo(ctx, direita - 460, y, 460, 80, 12);
+  if (simples) { ctx.strokeStyle = cor; ctx.lineWidth = 3; ctx.stroke(); } else { ctx.fillStyle = cor; ctx.fill(); }
+  const tintaDoTotal = simples ? TINTA : sobre(cor);
+  rotulo(ctx, recibo ? 'Total pago' : 'Total', direita - 460 + 28, y + 48, tintaDoTotal);
+  ctx.font = fonte(700, 36); ctx.fillStyle = tintaDoTotal; ctx.textAlign = 'right';
   ctx.fillText(brl(total), colTotal - 8, y + 53);
   y += 80;
 
@@ -229,7 +243,7 @@ function pinta(ctx, d, alturaMinima) {
     if (dados.cpfCnpj) { ctx.font = fonte(400, 21); ctx.fillStyle = SUAVE; ctx.fillText(rotuloCpfCnpj(dados.cpfCnpj) + ' ' + cpfCnpj(dados.cpfCnpj), meio, y + (dados.nome ? 72 : 36)); }
     y += 90;
     ctx.font = fonte(400, 21); ctx.fillStyle = CLARO; ctx.textAlign = 'left';
-    ctx.fillText('Referente ao orçamento ' + codigo('ORC', doc.numero), M, y + 30);
+    if (!doc.soRecibo) ctx.fillText('Referente ao orçamento ' + codigo('ORC', doc.numero), M, y + 30);
     y += 30;
   } else {
     // Condições
@@ -265,7 +279,7 @@ function pinta(ctx, d, alturaMinima) {
         if (d.qr.modulos[qy * n + qx]) ctx.fillRect(M + dentro + sobra + qx * celula, y + dentro + sobra + qy * celula, celula, celula);
       }
       let py = y + dentro + 22;
-      rotulo(ctx, 'Pague com PIX', tx, py, MARCA);
+      rotulo(ctx, 'Pague com PIX', tx, py, corDoTexto);
       py += 52;
       ctx.font = fonte(700, 36); ctx.fillStyle = TINTA; ctx.textAlign = 'left';
       ctx.fillText(brl(total), tx, py);
@@ -277,11 +291,11 @@ function pinta(ctx, d, alturaMinima) {
     }
   }
 
-  const rodape = rodapeDoDocumento();
-  if (!rodape) return Math.max(y + 80, alturaMinima);
+  if (!d.rodape) return Math.max(y + 80, alturaMinima);
   y = Math.max(y + 96, alturaMinima - 56);
   ctx.font = fonte(400, 19); ctx.fillStyle = CLARO; ctx.textAlign = 'center';
-  ctx.fillText(rodape, L / 2, y);
+  ctx.fillText(RODAPE, L / 2, y);
+  d.linkDoRodape = [L / 2 - 210, y - 24, 420, 36];
   return y + 56;
 }
 
@@ -294,8 +308,6 @@ function carregaImagem(src) {
   });
 }
 
-export const temRecibo = (doc) => doc.situacao === 'pago' && !!doc.numeroRecibo;
-
 export function codigoPix(doc, dados) {
   return brCode({
     tipo: dados.pixTipo, chave: dados.pixChave, nome: dados.nome, cidade: dados.cidade,
@@ -304,14 +316,16 @@ export function codigoPix(doc, dados) {
 }
 
 // tipo: 'orcamento' ou 'recibo'. folha: true deixa a altura de uma folha A4 (para o PDF).
-export async function desenha(doc, dadosDaPessoa, { tipo = 'orcamento', folha = false } = {}) {
+// aparencia: { pro, logo, cor, modelo }, do plano da empresa ou, na página do cliente, do link enviado.
+export async function desenha(doc, dadosDaPessoa, { tipo = 'orcamento', folha = false, aparencia = {} } = {}) {
   const dados = dadosDaPessoa || {};
   const recibo = tipo === 'recibo' && temRecibo(doc);
   const pix = recibo ? '' : codigoPix(doc, dados);
   const d = {
     doc, dados, recibo, pix,
     qr: pix ? qrcode(pix) : null,
-    logo: dados.logo && liberado('logo') ? await carregaImagem(dados.logo) : null,
+    logo: aparencia.logo ? await carregaImagem(aparencia.logo) : null,
+    cor: aparencia.cor || MARCA, modelo: aparencia.modelo || 'classico', rodape: !aparencia.pro,
   };
   const alturaMinima = folha ? FOLHA : 0;
   const rascunho = document.createElement('canvas');
@@ -320,6 +334,7 @@ export async function desenha(doc, dadosDaPessoa, { tipo = 'orcamento', folha = 
   const canvas = document.createElement('canvas');
   canvas.width = L; canvas.height = altura;
   pinta(canvas.getContext('2d'), d, alturaMinima);
+  canvas.linkDoRodape = d.linkDoRodape; // o PDF faz dele um link de verdade
   return canvas;
 }
 
@@ -327,5 +342,5 @@ export function nomeDoArquivo(doc, tipo) {
   const recibo = tipo === 'recibo' && temRecibo(doc);
   const cliente = String(doc.cliente?.nome || '').normalize('NFD').replace(/[̀-ͯ]/g, '')
     .replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '').toLowerCase().slice(0, 30);
-  return (recibo ? 'recibo-' + codigo('REC', doc.numeroRecibo) : 'orcamento-' + codigo('ORC', doc.numero)) + (cliente ? '-' + cliente : '');
+  return (recibo ? 'recibo-' + codigoDoRecibo(doc) : 'orcamento-' + codigo('ORC', doc.numero)) + (cliente ? '-' + cliente : '');
 }

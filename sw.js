@@ -1,13 +1,16 @@
 // Deixa o app abrir sem internet depois da primeira visita.
 // Com rede, busca sempre a versão nova; sem rede (ou rede lenta), usa a cópia guardada.
 
-const CACHE = 'orcamento-v1';
+const CACHE = 'orcamento-v2';
 const ARQUIVOS = [
-  './', 'index.html', 'privacidade.html', 'manifest.webmanifest', 'css/app.css',
-  'js/app.js', 'js/db.js', 'js/documento.js', 'js/evento.js', 'js/extenso.js', 'js/formato.js',
-  'js/pdf.js', 'js/pix.js', 'js/plano.js', 'js/qr.js',
+  './', 'privacidade.html', 'termos.html', 'manifest.webmanifest', 'css/app.css',
+  'js/app.js', 'js/cores.js', 'js/db.js', 'js/documento.js', 'js/evento.js', 'js/extenso.js', 'js/formato.js',
+  'js/inicio.js', 'js/nuvem.js', 'js/pdf.js', 'js/pix.js', 'js/plano.js', 'js/pro.js', 'js/qr.js', 'js/servicos.js',
+  'js/situacao.js', 'js/tela.js',
   'icones/icone.svg', 'icones/icone-180.png', 'icones/icone-192.png', 'icones/icone-512.png',
 ];
+// O que vem do servidor nunca é guardado: link do cliente, pagamento e conta têm de ser os de agora.
+const SEMPRE_DA_REDE = /^\/(api|o)(\/|$)|\/(evento|VERSAO)$/;
 
 self.addEventListener('install', (ev) => {
   ev.waitUntil(caches.open(CACHE).then((c) => c.addAll(ARQUIVOS)).then(() => self.skipWaiting()));
@@ -22,7 +25,7 @@ self.addEventListener('activate', (ev) => {
 self.addEventListener('fetch', (ev) => {
   const url = new URL(ev.request.url);
   if (ev.request.method !== 'GET' || url.origin !== location.origin) return;
-  if (url.pathname.endsWith('/evento') || url.pathname.endsWith('/VERSAO')) return;
+  if (SEMPRE_DA_REDE.test(url.pathname)) return;
   ev.respondWith((async () => {
     const cache = await caches.open(CACHE);
     const guardado = await cache.match(ev.request, { ignoreSearch: true });

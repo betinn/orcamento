@@ -9,6 +9,13 @@ export async function pdfDoCanvas(canvas, titulo) {
   const alturaDaPagina = Math.max(A4_ALTURA, alturaDaImagem);
   const n = (v) => v.toFixed(2);
   const conteudo = `q ${n(A4_LARGURA)} 0 0 ${n(alturaDaImagem)} 0 ${n(alturaDaPagina - alturaDaImagem)} cm /Im0 Do Q`;
+  // O rodapé de divulgação, quando existe, também abre o site.
+  const escala = A4_LARGURA / canvas.width;
+  const [lx, ly, lw, lh] = (canvas.linkDoRodape || [0, 0, 0, 0]).map((v) => v * escala);
+  const links = canvas.linkDoRodape
+    ? ` /Annots [<< /Type /Annot /Subtype /Link /Border [0 0 0] /Rect [${n(lx)} ${n(alturaDaPagina - ly - lh)} ${n(lx + lw)} ${n(alturaDaPagina - ly)}]`
+      + ' /A << /S /URI /URI (https://orcamento.rascunhos.app/) >> >>]'
+    : '';
   const tituloSeguro = String(titulo).replace(/[^A-Za-z0-9 .-]/g, '');
 
   const texto = new TextEncoder();
@@ -26,7 +33,7 @@ export async function pdfDoCanvas(canvas, titulo) {
   poe('%PDF-1.4\n%âãÏÓ\n');
   objeto(1, '<< /Type /Catalog /Pages 2 0 R >>');
   objeto(2, '<< /Type /Pages /Kids [3 0 R] /Count 1 >>');
-  objeto(3, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${n(A4_LARGURA)} ${n(alturaDaPagina)}] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>`);
+  objeto(3, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${n(A4_LARGURA)} ${n(alturaDaPagina)}] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R${links} >>`);
   objeto(4, `<< /Type /XObject /Subtype /Image /Width ${canvas.width} /Height ${canvas.height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpeg.length} >>`, jpeg);
   objeto(5, `<< /Length ${conteudo.length} >>`, conteudo);
   objeto(6, `<< /Title (${tituloSeguro}) /Producer (orcamento.rascunhos.app) >>`);

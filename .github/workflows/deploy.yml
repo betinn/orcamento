@@ -1,5 +1,5 @@
 # Publishes the site when a pull request from a deploy/* branch is merged into main.
-# The site has no build step: it only packs the static files and sends them over SSH.
+# The site has no build step; the server (api/, Rust) is tested and built here, never on the VM. Both go in one package over SSH.
 # Server address, key and host fingerprint are repository secrets (VM_HOST, VM_SSH_KEY, VM_KNOWN_HOSTS).
 # On the server the key can only hand over the package: the site folder is swapped in one go, the new page is
 # checked and, if it does not answer, the previous version comes back.
@@ -24,12 +24,15 @@ jobs:
       startsWith(github.event.pull_request.head.ref, 'deploy/') &&
       github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.pull_request.merge_commit_sha }}
           persist-credentials: false
+
+      - name: Test and build
+        run: bash api/deploy/constroi.sh "${GITHUB_SHA::7} (PR #${{ github.event.pull_request.number }})"
 
       - name: Build package
         run: |
@@ -37,11 +40,13 @@ jobs:
           # Everything the site serves: the repository minus Git, CI, documentation and test files.
           # The root folder of the package is dropped on extraction.
           mkdir ../orcamento-site
-          rsync -a --exclude='.git*' --exclude='.github' --exclude='.claude' --exclude='README.md' --exclude='docs' --exclude='tests' ./ ../orcamento-site/
+          rsync -a --exclude='.git*' --exclude='.github' --exclude='.claude' --exclude='README.md' --exclude='docs' --exclude='tests' --exclude='api' ./ ../orcamento-site/
           # The server refuses a package without these files; fail here first, before anything is sent.
           for f in index.html sw.js manifest.webmanifest; do
             test -s "../orcamento-site/$f" || { echo "missing $f"; exit 1; }
           done
+          # The deploy script on the server takes this folder out before the site goes live.
+          install -D -m 755 "$RUNNER_TEMP/orcamento-api" ../orcamento-site/.servidor/orcamento-api
           echo "${GITHUB_SHA::7} (PR #${{ github.event.pull_request.number }})" > ../orcamento-site/VERSAO
           tar -czf orcamento.tar.gz -C .. orcamento-site
           ls -lh orcamento.tar.gz

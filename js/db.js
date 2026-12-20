@@ -1,5 +1,6 @@
-// Dados no aparelho (IndexedDB). O formato já é o que uma sincronização futura usaria:
-// ids estáveis, criadoEm e atualizadoEm em todo registro.
+// Dados no aparelho (IndexedDB): documentos, clientes e configurações. Tudo funciona sem internet.
+// Chaves de config: dados (da empresa), contadores, acesso (segredo deste aparelho no servidor), conta e logo (última
+// resposta do servidor), sinc (até onde já recebeu), apagar (pedidos de apagar que ainda não chegaram ao servidor).
 
 const NOME = 'orcamento';
 const VERSAO = 1;
@@ -46,6 +47,44 @@ export async function salva(nome, registro) {
   return completo;
 }
 
+// Lê e grava numa transação só: a sincronização e a pessoa podem mexer no mesmo documento ao mesmo tempo.
+// `fn` recebe o registro (ou undefined) e devolve o novo, ou null para não mudar nada.
+export async function muda(nome, id, fn) {
+  const t = (await abre()).transaction(nome, 'readwrite');
+  const s = t.objectStore(nome);
+  return new Promise((ok, erro) => {
+    let novo = null;
+    let falha = null;
+    const pedido = s.get(id);
+    pedido.onsuccess = () => {
+      try {
+        novo = fn(pedido.result);
+        if (!novo) return;
+        const quando = agora();
+        novo = { ...novo, id, criadoEm: novo.criadoEm || quando, atualizadoEm: quando };
+        s.put(novo);
+      } catch (e) { falha = e; t.abort(); }
+    };
+    t.oncomplete = () => ok(novo);
+    t.onabort = t.onerror = () => erro(falha || t.error);
+  });
+}
+
+export async function mudaConfig(chave, fn) {
+  const t = (await abre()).transaction('config', 'readwrite');
+  const s = t.objectStore('config');
+  return new Promise((ok, erro) => {
+    let valor;
+    const pedido = s.get(chave);
+    pedido.onsuccess = () => {
+      valor = fn(pedido.result?.valor);
+      s.put({ chave, valor, atualizadoEm: agora() });
+    };
+    t.oncomplete = () => ok(valor);
+    t.onabort = t.onerror = () => erro(t.error);
+  });
+}
+
 export async function apaga(nome, id) { await espera((await loja(nome, 'readwrite')).delete(id)); }
 
 export async function config(chave, padrao = null) {
@@ -75,8 +114,11 @@ export async function proximoNumero(tipo) {
   });
 }
 
+// Só valem neste aparelho, neste momento: não vão no backup nem entram por ele.
+const SO_DAQUI = ['sinc', 'apagar', 'juntar', 'compra', 'avisos'];
+
 export async function exporta() {
-  const cfg = await todos('config');
+  const cfg = (await todos('config')).filter((r) => !SO_DAQUI.includes(r.chave));
   return {
     app: 'orcamento.rascunhos.app',
     formato: FORMATO_DO_BACKUP,
@@ -88,6 +130,8 @@ export async function exporta() {
 }
 
 // Junta o backup com o que já existe: em cada registro vale o mais recente; os contadores ficam com o maior.
+// O acesso ao servidor nunca é trocado: se este aparelho já tem o seu, o do backup fica em `juntar`, para o servidor
+// reunir os links dos dois.
 export async function importa(backup) {
   if (!backup || backup.app !== 'orcamento.rascunhos.app' || !Array.isArray(backup.documentos)) {
     throw new Error('Este arquivo não é um backup do Orçamento e recibo.');
@@ -110,9 +154,13 @@ export async function importa(backup) {
     }
   }
   for (const r of backup.config || []) {
-    if (!r || !r.chave) continue;
+    if (!r || !r.chave || SO_DAQUI.includes(r.chave)) continue;
     const atual = atuais.config.get(r.chave);
-    if (r.chave === 'contadores') {
+    if (['acesso', 'conta', 'logo'].includes(r.chave) && atuais.config.has('acesso')) {
+      if (r.chave === 'acesso' && r.valor?.segredo && r.valor.segredo !== atuais.config.get('acesso').valor?.segredo) {
+        t.objectStore('config').put({ chave: 'juntar', valor: r.valor.segredo, atualizadoEm: agora() });
+      }
+    } else if (r.chave === 'contadores') {
       const junto = { ...(atual?.valor || {}) };
       for (const [tipo, n] of Object.entries(r.valor || {})) junto[tipo] = Math.max(junto[tipo] || 0, Number(n) || 0);
       t.objectStore('config').put({ chave: 'contadores', valor: junto, atualizadoEm: agora() });
@@ -120,6 +168,7 @@ export async function importa(backup) {
       t.objectStore('config').put(r);
     }
   }
+  t.objectStore('config').delete('sinc'); // na próxima sincronização, recebe tudo de novo
   await new Promise((ok, erro) => { t.oncomplete = ok; t.onerror = () => erro(t.error); });
   return entraram;
 }
