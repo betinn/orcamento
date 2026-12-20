@@ -162,7 +162,7 @@ impl App {
     // ---------- Entrada por e-mail ----------
 
     /// A resposta é a mesma com ou sem conta: não dá para descobrir quem usa o app.
-    pub(crate) fn pede_codigo(&self, corpo: &Email) -> Feito {
+    pub(crate) fn pede_codigo(&self, ip: &str, corpo: &Email) -> Feito {
         let Some(email) = email_limpo(&corpo.email) else {
             return recusa(422, "email_invalido", "Confira o e-mail.");
         };
@@ -170,7 +170,9 @@ impl App {
             return recusa(503, "email_indisponivel", "A entrada por e-mail está indisponível agora.");
         }
         self.limita("email_curto", &email, 3, 15 * MINUTO)?;
-        self.limita("email_dia", &email, 8, 24 * HORA)?;
+        // Por endereço e origem: pedir códigos para o e-mail de alguém não tranca a pessoa para fora.
+        self.limita("email_dia", &format!("{email} {ip}"), 8, 24 * HORA)?;
+        self.limita("email_total", &email, 20, 24 * HORA)?;
         let agora = self.agora();
         let pedido = segredo::identificador();
         let codigo = format!("{:06}", segredo::numero(1_000_000));
@@ -179,6 +181,7 @@ impl App {
             let t = c.transaction()?;
             // A última parte da cota fica para os avisos de vencimento.
             if !self.reserva_envio(&t, self.cfg.emails_por_dia * 8 / 10, agora)? {
+                eprintln!("entrada: a cota de códigos de hoje acabou");
                 return recusa(503, "email_indisponivel", "Muitos pedidos de código hoje. Tente de novo amanhã.");
             }
             // O pedido, que só quem pediu conhece, entra no hash: os 6 números sozinhos seriam fáceis de achar.
@@ -243,11 +246,13 @@ impl App {
             (Some((id, Some(_))), Some(dona)) if id == dona => id,
             // Aparelho sem e-mail e conta existente: os links do aparelho passam para a conta.
             (Some((id, None)), Some(dona)) => {
-                junta(&t, id, dona)?;
+                so_este_aparelho(&t, id, segredo_atual)?;
+                junta(&t, id, dona, true)?;
                 dona
             }
             // Primeira entrada: a empresa do aparelho ganha o e-mail.
             (Some((id, None)), None) => {
+                so_este_aparelho(&t, id, segredo_atual)?;
                 t.execute("UPDATE empresas SET email = ?2 WHERE id = ?1", params![id, email])?;
                 id
             }
@@ -272,17 +277,16 @@ impl App {
         Ok(json!({ "segredo": novo_segredo, "conta": conta }))
     }
 
-    /// Backup importado num aparelho que já tem empresa: junta as duas quando uma delas não tem e-mail.
+    /// Backup importado num aparelho que já tem empresa: traz os links do backup quando ele não é de uma conta com
+    /// e-mail. O arquivo pode ter vindo de outra pessoa, então nada dele ganha poder sobre esta empresa.
     pub(crate) fn junta_com_segredo(&self, empresa: i64, corpo: &Juntar) -> Feito {
         self.limita("juntar", &empresa.to_string(), 20, HORA)?;
         let mut c = self.db();
         let t = c.transaction()?;
-        let meu: Option<String> = t.query_row("SELECT email FROM empresas WHERE id = ?1", [empresa], |r| r.get(0))?;
         match empresa_do_segredo(&t, &corpo.segredo)? {
             None => return recusa(404, "sem_acesso", "Os links deste backup não estão mais no servidor."),
             Some((id, _)) if id == empresa => {}
-            Some((id, None)) => junta(&t, id, empresa)?,
-            Some((id, Some(_))) if meu.is_none() => junta(&t, empresa, id)?,
+            Some((id, None)) => junta(&t, id, empresa, false)?,
             Some(_) => {
                 return recusa(
                     409,
@@ -597,8 +601,19 @@ fn empresa_do_segredo(c: &Connection, s: &str) -> rusqlite::Result<Option<(i64, 
     .optional()
 }
 
-/// Passa tudo de uma empresa sem e-mail para outra. Nenhum link muda de endereço.
-fn junta(t: &Transaction, de: i64, para: i64) -> rusqlite::Result<()> {
+/// Um segredo sem e-mail pode estar num backup que passou por outras mãos. Quando a empresa ganha e-mail, só o
+/// aparelho que digitou o código continua. Os outros entram com o e-mail.
+fn so_este_aparelho(t: &Transaction, empresa: i64, segredo_atual: Option<&str>) -> rusqlite::Result<()> {
+    t.execute(
+        "DELETE FROM aparelhos WHERE empresa_id = ?1 AND segredo_hash <> ?2",
+        params![empresa, segredo::hash(&[segredo_atual.unwrap_or("").as_bytes()])],
+    )?;
+    Ok(())
+}
+
+/// Passa os links de uma empresa sem e-mail para outra. Nenhum link muda de endereço.
+/// Os aparelhos e a tag só vão junto quando é a mesma pessoa, provada pelo código do e-mail.
+fn junta(t: &Transaction, de: i64, para: i64, mesma_pessoa: bool) -> rusqlite::Result<()> {
     let docs: Vec<(i64, String)> = t
         .prepare("SELECT id, doc_id FROM orcamentos WHERE empresa_id = ?1")?
         .query_map([de], |r| Ok((r.get(0)?, r.get(1)?)))?
@@ -617,14 +632,17 @@ fn junta(t: &Transaction, de: i64, para: i64) -> rusqlite::Result<()> {
             params![id, para, doc, seq],
         )?;
     }
-    for tabela in ["aparelhos", "usos", "cobrancas"] {
+    if mesma_pessoa {
+        t.execute("UPDATE aparelhos SET empresa_id = ?2 WHERE empresa_id = ?1", [de, para])?;
+    }
+    for tabela in ["usos", "cobrancas"] {
         t.execute(&format!("UPDATE {tabela} SET empresa_id = ?2 WHERE empresa_id = ?1"), [de, para])?;
     }
     t.execute(
-        "UPDATE empresas SET tag = COALESCE(empresas.tag, d.tag),
+        "UPDATE empresas SET tag = COALESCE(empresas.tag, CASE WHEN ?3 THEN d.tag END),
            orc_max = MAX(empresas.orc_max, d.orc_max), rec_max = MAX(empresas.rec_max, d.rec_max)
          FROM (SELECT tag, orc_max, rec_max FROM empresas WHERE id = ?1) AS d WHERE empresas.id = ?2",
-        [de, para],
+        params![de, para, mesma_pessoa],
     )?;
     t.execute("DELETE FROM empresas WHERE id = ?1", [de])?;
     Ok(())

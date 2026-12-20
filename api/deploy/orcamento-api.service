@@ -22,7 +22,7 @@ UMask=0077
 
 Nice=5
 MemoryMax=64M
-TasksMax=24
+TasksMax=40
 
 NoNewPrivileges=yes
 CapabilityBoundingSet=

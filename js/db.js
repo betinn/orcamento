@@ -115,7 +115,16 @@ export async function proximoNumero(tipo) {
 }
 
 // Só valem neste aparelho, neste momento: não vão no backup nem entram por ele.
-const SO_DAQUI = ['sinc', 'apagar', 'juntar', 'compra', 'avisos'];
+const SO_DAQUI = ['sinc', 'apagar', 'juntar', 'compra', 'avisos', 'planos', 'recadoDaConta'];
+
+// O arquivo pode ter sido mexido: número tem de ser número, e o link tem de ser deste site.
+export function documentoValido(d, site) {
+  if (!d || typeof d.id !== 'string' || !/^[\w-]{1,64}$/.test(d.id) || typeof d.cliente?.nome !== 'string' || !Array.isArray(d.itens)) return null;
+  const inteiro = (n) => (Number.isSafeInteger(n) ? n : null);
+  const url = d.link?.url;
+  const bom = typeof url === 'string' && url.startsWith(site + '/o/') && /^[A-Za-z0-9_-]+$/.test(url.slice(site.length + 3));
+  return { ...d, numero: inteiro(d.numero), numeroRecibo: inteiro(d.numeroRecibo), link: bom ? d.link : null, pendencias: bom ? d.pendencias || null : null };
+}
 
 export async function exporta() {
   const cfg = (await todos('config')).filter((r) => !SO_DAQUI.includes(r.chave));
@@ -145,7 +154,8 @@ export async function importa(backup) {
   const t = db.transaction(['documentos', 'clientes', 'config'], 'readwrite');
   let entraram = 0;
   for (const nome of ['documentos', 'clientes']) {
-    for (const r of backup[nome] || []) {
+    for (const lido of backup[nome] || []) {
+      const r = nome === 'documentos' ? documentoValido(lido, location.origin) : lido;
       if (!r || !r.id) continue;
       const atual = atuais[nome].get(r.id);
       if (atual && String(atual.atualizadoEm) >= String(r.atualizadoEm)) continue;

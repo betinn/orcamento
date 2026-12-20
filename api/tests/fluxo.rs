@@ -825,16 +825,63 @@ fn backup_importado_junta_empresas() {
     let segredo = |quem: &str| json!({ "segredo": quem.strip_prefix("Bearer ").unwrap_or(quem) });
     let (a, b) = (m.empresa(), m.empresa());
     let link = m.publica(&b, "doc-do-backup", 1000);
+    m.ok("PUT", "/api/tag", &b, json!({ "tag": "do-backup" }));
     m.ok("POST", "/api/juntar", &a, segredo(&b));
-    assert_eq!(quantos(&m.sincroniza(&a)), 1);
-    m.ok("POST", "/api/juntar", &a, segredo(&b));
+    let s = m.sincroniza(&a);
+    assert_eq!(quantos(&s), 1);
     m.visto(&link);
+
+    // O arquivo pode ter vindo de outra pessoa: ele traz links, mas não traz a tag nem abre esta empresa.
+    assert!(s["conta"]["tag"].is_null());
+    assert_eq!(m.pede("POST", "/api/sincronizar", &b, json!({})).0, 401);
+    assert_eq!(m.erro("POST", "/api/juntar", &a, segredo(&b)), "sem_acesso");
+
+    // Conta com e-mail só se junta com o código do e-mail, nos dois sentidos.
     let com_email = m.entra(&m.empresa(), "ana@exemplo.com");
-    m.ok("POST", "/api/juntar", &a, segredo(&com_email));
-    assert_eq!(m.sincroniza(&a)["conta"]["email"], "ana@exemplo.com");
+    assert_eq!(m.erro("POST", "/api/juntar", &a, segredo(&com_email)), "outra_conta");
     let outra = m.entra(&m.empresa(), "bia@exemplo.com");
-    assert_eq!(m.erro("POST", "/api/juntar", &outra, segredo(&a)), "outra_conta");
+    assert_eq!(m.erro("POST", "/api/juntar", &outra, segredo(&com_email)), "outra_conta");
     assert_eq!(m.erro("POST", "/api/juntar", &outra, segredo("nada")), "sem_acesso");
+}
+
+#[test]
+fn baixa_manual_leva_a_mudanca_mesmo_vencida() {
+    let m = mesa();
+    let e = m.empresa();
+    let link = m.publica(&e, "doc-vencido", 1000);
+    m.anda(400 * DIA);
+    assert_eq!(m.erro("PUT", "/api/orcamentos/doc-vencido", &e, m.conteudo(1, 2000)), "vencido");
+    let pago = json!({ "recibo": "REC-0001", "conteudo": m.conteudo(1, 2000) });
+    let v = m.ok("POST", "/api/orcamentos/doc-vencido/pago", &e, pago);
+    assert_eq!((v["total"].as_i64(), v["pago"]["recibo"].as_str()), (Some(3000), Some("REC-0001")));
+    assert_eq!(m.visto(&link)["total"], 3000);
+
+    // Já pago: nem o conteúdo nem o recibo mudam.
+    let outro = json!({ "recibo": "REC-0002", "conteudo": m.conteudo(1, 9000) });
+    let v = m.ok("POST", "/api/orcamentos/doc-vencido/pago", &e, outro);
+    assert_eq!((v["total"].as_i64(), v["pago"]["recibo"].as_str()), (Some(3000), Some("REC-0001")));
+}
+
+#[test]
+fn uma_transacao_paga_uma_cobranca_so() {
+    let m = mesa();
+    let e = m.empresa_com_tag("loja");
+    let nsus = ["doc-trans-1", "doc-trans-2"].map(|doc| {
+        let link = m.publica(&e, doc, 1000);
+        m.aprova(&link);
+        m.abre_pagamento(&link)
+    });
+    // Aqui a InfinitePay de mentira confirma a mesma transação para as duas cobranças.
+    for nsu in &nsus {
+        m.paga("loja", nsu, "a-mesma", 1500);
+    }
+    let pagos = m.sincroniza(&e)["orcamentos"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|o| !o["pago"].is_null())
+        .count();
+    assert_eq!(pagos, 1);
 }
 
 #[test]
@@ -868,6 +915,11 @@ fn compra_vencimento_e_renovacao_do_pro() {
     }
     m.confere();
     assert_eq!(m.pro_ate(&e), um_mes);
+
+    // Outra transação pela mesma compra não soma tempo: a pessoa é avisada.
+    m.paga("dono", &nsu, "repetida", 1990);
+    assert_eq!(m.pro_ate(&e), um_mes);
+    assert!(avisos(&m.sincroniza(&e)).iter().any(|a| a == "segundo"));
 
     // Comprar antes do fim soma ao prazo.
     m.compra(&e, "anual", "anual-1");

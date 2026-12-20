@@ -278,7 +278,8 @@ impl App {
             }
             ("POST", ["api", "entrar", "codigo"]) => {
                 self.limita("codigo", &ip, 10, HORA)?;
-                ok(self.pede_codigo(&corpo(p, 4096)?))
+                self.limita("codigo_dia", &ip, 20, 24 * HORA)?;
+                ok(self.pede_codigo(&ip, &corpo(p, 4096)?))
             }
             ("POST", ["api", "entrar", "confirmar"]) => {
                 self.limita("confirmar", &ip, 30, HORA)?;
@@ -290,12 +291,15 @@ impl App {
                 ok(match (metodo, resto) {
                     ("DELETE", ["empresa"]) => self.apaga_empresa(empresa),
                     ("POST", ["sincronizar"]) => self.sincroniza(empresa, &corpo(p, 4096)?),
-                    ("PUT", ["orcamentos", doc]) => self.publica(empresa, doc, &corpo(p, CORPO_COMUM)?),
+                    ("PUT", ["orcamentos", doc]) => {
+                        self.limita("publica_ip", &ip, 300, HORA)?;
+                        self.publica(empresa, doc, &corpo(p, CORPO_COMUM)?)
+                    }
                     ("GET", ["orcamentos", doc]) => self.le_publicado(empresa, doc),
                     ("DELETE", ["orcamentos", doc]) => self.apaga_orcamento(empresa, doc),
                     ("POST", ["orcamentos", doc, "ativo"]) => self.muda_ativo(empresa, doc, &corpo(p, 4096)?),
                     ("POST", ["orcamentos", doc, "aprovado"]) => self.empresa_aprova(empresa, doc),
-                    ("POST", ["orcamentos", doc, "pago"]) => self.marca_pago(empresa, doc, &corpo(p, 4096)?),
+                    ("POST", ["orcamentos", doc, "pago"]) => self.marca_pago(empresa, doc, &corpo(p, CORPO_COMUM)?),
                     ("POST", ["orcamentos", doc, "desfazer"]) => self.desfaz_pago(empresa, doc, &corpo(p, 4096)?),
                     ("POST", ["avisos", id, "visto"]) => self.aviso_visto(empresa, id),
                     ("PUT", ["tag"]) => self.guarda_tag(empresa, &corpo(p, 4096)?),

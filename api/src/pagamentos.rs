@@ -26,6 +26,9 @@ const ESPERAS: [i64; 12] = [
 /// "Não pago" pode ser demora da InfinitePay, mas não por dias.
 const RECUSAS: usize = 7;
 const PENDENTES_POR_COBRANCA: i64 = 20;
+const PENDENTES_POR_EMPRESA: i64 = 60;
+/// Com a InfinitePay fora do ar, continua uma vez por dia, por cerca de um mês.
+const SEM_RESPOSTA: usize = 40;
 
 struct Cobranca {
     id: i64,
@@ -153,8 +156,14 @@ impl App {
                 [cobranca],
                 |r| r.get(0),
             )?;
+            let da_empresa: i64 = t.query_row(
+                "SELECT COUNT(*) FROM conferencias f JOIN cobrancas b ON b.id = f.cobranca_id
+                 WHERE f.situacao = 'pendente' AND b.empresa_id = (SELECT empresa_id FROM cobrancas WHERE id = ?1)",
+                [cobranca],
+                |r| r.get(0),
+            )?;
             // Recusar faz a InfinitePay mandar de novo mais tarde: o aviso verdadeiro não se perde no meio de falsos.
-            if abertas >= PENDENTES_POR_COBRANCA {
+            if abertas >= PENDENTES_POR_COBRANCA || da_empresa >= PENDENTES_POR_EMPRESA {
                 return recusa(429, "muitas_tentativas", "Muitos avisos para a mesma cobrança.");
             }
             t.execute(
@@ -168,7 +177,7 @@ impl App {
         Ok(())
     }
 
-    /// Faz a conferência mais antiga que estiver na hora. `false` quando não há nenhuma.
+    /// Faz uma conferência que estiver na hora: aviso novo primeiro, repetição depois. `false` quando não há nenhuma.
     pub fn confere_um(&self) -> bool {
         self.tenta_conferir().unwrap_or_else(|e| {
             eprintln!("conferência: {e}");
@@ -183,7 +192,7 @@ impl App {
             .prepare_cached(
                 "SELECT f.id, f.cobranca_id, f.transaction_nsu, f.slug, f.tentativas, b.tag, b.order_nsu
                  FROM conferencias f JOIN cobrancas b ON b.id = f.cobranca_id
-                 WHERE f.situacao = 'pendente' AND f.proxima_em <= ?1 ORDER BY f.proxima_em, f.id LIMIT 1",
+                 WHERE f.situacao = 'pendente' AND f.proxima_em <= ?1 ORDER BY f.tentativas > 0, f.proxima_em, f.id LIMIT 1",
             )?
             .query_row([self.agora()], |r| {
                 Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?))
@@ -199,7 +208,21 @@ impl App {
         let agora = self.agora();
         let mut c = self.db();
         let t = c.transaction()?;
+        // Uma transação paga uma cobrança só, mesmo que a InfinitePay a confirme para duas.
+        let usada: bool = t.query_row(
+            "SELECT EXISTS (SELECT 1 FROM pagamentos p JOIN cobrancas b ON b.id = p.cobranca_id
+             WHERE p.chave = ?1 AND b.tag = ?2 AND b.id <> ?3)",
+            params![chave(&transaction_nsu), tag, cobranca],
+            |r| r.get(0),
+        )?;
         match resultado {
+            Conferencia::Pago { .. } if usada => {
+                eprintln!("conferência: a transação da cobrança {cobranca} já pagou outra; recusada");
+                t.execute(
+                    "UPDATE conferencias SET situacao = 'recusada', ultima_em = ?2 WHERE id = ?1",
+                    [id, agora],
+                )?;
+            }
             Conferencia::Pago {
                 valor,
                 valor_pago,
@@ -232,7 +255,13 @@ impl App {
             }
             outro => {
                 let feitas = tentativas as usize;
-                let limite = if outro == Conferencia::NaoPago { RECUSAS } else { ESPERAS.len() };
+                let limite = if outro == Conferencia::NaoPago { RECUSAS } else { SEM_RESPOSTA };
+                if outro == Conferencia::ForaDoAr && (feitas == 4 || feitas >= limite) {
+                    eprintln!(
+                        "conferência: cobrança {cobranca} sem resposta da InfinitePay, tentativa {}",
+                        feitas + 1
+                    );
+                }
                 let situacao = if feitas >= limite { "recusada" } else { "pendente" };
                 t.execute(
                     "UPDATE conferencias SET situacao = ?2, tentativas = ?3, proxima_em = ?4, ultima_em = ?5 WHERE id = ?1",
@@ -338,6 +367,15 @@ fn estende_pro(t: &Transaction, b: &Cobranca, agora: i64) -> rusqlite::Result<Op
         eprintln!("pro: pagamento da cobrança {} sem empresa", b.id);
         return Ok(Some("apagado"));
     };
+    // Cada compra libera uma vez. Pagar de novo pelo mesmo link não é outra compra.
+    let ja: bool = t.query_row(
+        "SELECT COUNT(*) > 1 FROM pagamentos WHERE cobranca_id = ?1 AND (aviso IS NULL OR aviso <> 'menor') AND valor >= ?2",
+        [b.id, b.valor],
+        |r| r.get(0),
+    )?;
+    if ja {
+        return Ok(Some("segundo"));
+    }
     let atual: Option<i64> = t.query_row("SELECT pro_ate FROM empresas WHERE id = ?1", [empresa], |r| r.get(0))?;
     let meses = if b.plano.as_deref() == Some("anual") { 12 } else { 1 };
     let ate = tempo::mais_meses(atual.unwrap_or(0).max(agora), meses);

@@ -12,6 +12,7 @@ import { randomUUID } from 'node:crypto';
 
 const RAIZ = fileURLToPath(new URL('..', import.meta.url));
 const SITE = 'http://localhost:5180';
+const PORTA_API = Number(process.env.PORTA_API) || 5100;
 const TIPOS = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp',
   '.jpg': 'image/jpeg', '.webmanifest': 'application/manifest+json', '.xml': 'application/xml', '.txt': 'text/plain; charset=utf-8',
@@ -78,7 +79,7 @@ createServer(async (req, res) => {
   const padrao = { 'Content-Security-Policy': CSP, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-cache', 'Referrer-Policy': 'strict-origin-when-cross-origin' };
   if (url.pathname === '/evento') { res.writeHead(204); return res.end(); }
   if (/^\/(api|o)\//.test(url.pathname)) {
-    const p = request({ host: '127.0.0.1', port: 5100, method: req.method, path: req.url, headers: { ...req.headers, 'x-forwarded-for': '203.0.113.9' } }, (r) => {
+    const p = request({ host: '127.0.0.1', port: PORTA_API, method: req.method, path: req.url, headers: { ...req.headers, 'x-forwarded-for': '203.0.113.9' } }, (r) => {
       res.writeHead(r.statusCode, { ...padrao, 'Referrer-Policy': 'no-referrer', ...r.headers });
       r.pipe(res);
     });
@@ -100,7 +101,7 @@ if (binario) {
   const api = spawn(binario, [], {
     stdio: 'inherit',
     env: {
-      ...process.env, ORCAMENTO_DESENVOLVIMENTO: '1', ORCAMENTO_BANCO: banco || 'teste.db', ORCAMENTO_SITE: SITE, ORCAMENTO_ESCUTA: '127.0.0.1:5100',
+      ...process.env, ORCAMENTO_DESENVOLVIMENTO: '1', ORCAMENTO_BANCO: banco || 'teste.db', ORCAMENTO_SITE: SITE, ORCAMENTO_ESCUTA: '127.0.0.1:' + PORTA_API,
       ORCAMENTO_INFINITEPAY: 'http://127.0.0.1:5181', ORCAMENTO_BREVO: 'http://127.0.0.1:5181', ORCAMENTO_BREVO_CHAVE: 'de-mentira', ORCAMENTO_PRO_TAG: 'pro-de-teste',
     },
   });

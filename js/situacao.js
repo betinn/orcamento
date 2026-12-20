@@ -42,7 +42,7 @@ export const alterado = (doc) => !!doc.link && doc.link.publicado !== impressao(
 
 // O conteúdo do servidor só é buscado quando o aparelho não o tem.
 export const precisaDoConteudo = (doc, r) =>
-  !doc?.link || doc.link.versao !== r.versao || (!!r.pago && alterado(doc));
+  !doc?.link || doc.link.codigo !== r.codigo || doc.link.versao !== r.versao || (!!r.pago && alterado(doc));
 
 const iso = (ms) => (ms ? new Date(ms).toISOString() : null);
 

@@ -155,6 +155,8 @@ pub(crate) struct Pago {
     recibo: String,
     pago_em: String,
     forma: String,
+    /// O orçamento mudou depois do último envio: a baixa é do que está na tela da empresa.
+    conteudo: Option<Conteudo>,
 }
 
 #[derive(Deserialize, Default)]
@@ -190,11 +192,18 @@ impl App {
         if let Err(m) = conteudo.confere() {
             return recusa(422, "conteudo_invalido", m);
         }
-        let agora = self.agora();
-        let texto = serde_json::to_string(conteudo).expect("conteúdo vira JSON");
         let mut c = self.db();
         let t = c.transaction()?;
-        let pro = self.pro_ativo(&t, empresa)?;
+        self.grava_versao(&t, empresa, doc, conteudo, false)?;
+        let resumo = achado(&t, empresa, doc)?.resumo(&self.cfg.site);
+        t.commit()?;
+        Ok(resumo)
+    }
+
+    fn grava_versao(&self, t: &Transaction, empresa: i64, doc: &str, conteudo: &Conteudo, aceita_vencido: bool) -> Result<(), Falha> {
+        let agora = self.agora();
+        let texto = serde_json::to_string(conteudo).expect("conteúdo vira JSON");
+        let pro = self.pro_ativo(t, empresa)?;
         // A aparência é a da empresa agora e vai junto com a versão: o link continua igual depois que o Pro vence.
         let (logo, cor, modelo): (Option<i64>, Option<String>, String) = if pro {
             t.query_row("SELECT logo_id, cor, modelo FROM empresas WHERE id = ?1", [empresa], |r| {
@@ -204,14 +213,14 @@ impl App {
             (None, None, "classico".into())
         };
 
-        let atual = Publicado::da_empresa(&t, empresa, doc)?;
+        let atual = Publicado::da_empresa(t, empresa, doc)?;
         let igual = atual.as_ref().is_some_and(|a| a.conteudo == texto);
         let vence_em = conteudo.vence_em();
         if !igual {
             if atual.as_ref().is_some_and(|a| a.pago_em.is_some()) {
                 return recusa(409, "ja_pago", "Este orçamento já foi pago e não pode mudar.");
             }
-            if vence_em.is_some_and(|v| v < agora) {
+            if !aceita_vencido && vence_em.is_some_and(|v| v < agora) {
                 return recusa(422, "vencido", "A validade deste orçamento já passou.");
             }
         }
@@ -230,9 +239,9 @@ impl App {
             outro => {
                 let (id, versao) = match outro {
                     Some(a) => {
-                        // Versão que ninguém aprovou e que não virou cobrança não serve para nada: some.
+                        // Versão trocada que não virou cobrança não serve para nada: some, e o banco não cresce sem fim.
                         t.execute(
-                            "DELETE FROM versoes WHERE orcamento_id = ?1 AND aprovado_em IS NULL
+                            "DELETE FROM versoes WHERE orcamento_id = ?1
                              AND NOT EXISTS (SELECT 1 FROM cobrancas c WHERE c.orcamento_id = ?1 AND c.versao = versoes.versao)",
                             [a.id],
                         )?;
@@ -243,7 +252,7 @@ impl App {
                         (a.id, a.versao + 1)
                     }
                     None => {
-                        if !pro && self.links_no_mes(&t, empresa, agora)? >= self.cfg.links_gratis {
+                        if !pro && self.links_no_mes(t, empresa, agora)? >= self.cfg.links_gratis {
                             return recusa(
                                 402,
                                 "limite_do_mes",
@@ -273,10 +282,8 @@ impl App {
             "UPDATE empresas SET orc_max = MAX(orc_max, ?2) WHERE id = ?1",
             [empresa, conteudo.numero],
         )?;
-        toca(&t, id, agora)?;
-        let resumo = achado(&t, empresa, doc)?.resumo(&self.cfg.site);
-        t.commit()?;
-        Ok(resumo)
+        toca(t, id, agora)?;
+        Ok(())
     }
 
     pub(crate) fn le_publicado(&self, empresa: i64, doc: &str) -> Feito {
@@ -298,7 +305,7 @@ impl App {
     }
 
     /// Faz uma mudança num orçamento da empresa e devolve a situação nova.
-    fn muda(&self, empresa: i64, doc: &str, f: impl FnOnce(&Transaction, &Publicado) -> rusqlite::Result<()>) -> Feito {
+    fn muda(&self, empresa: i64, doc: &str, f: impl FnOnce(&Transaction, &Publicado) -> Result<(), Falha>) -> Feito {
         let mut c = self.db();
         let t = c.transaction()?;
         let p = achado(&t, empresa, doc)?;
@@ -334,9 +341,19 @@ impl App {
         let Some(numero) = recibo_do_aparelho(&corpo.recibo).filter(|_| corpo.forma.chars().count() <= 100) else {
             return recusa(422, "conteudo_invalido", "Recibo inválido.");
         };
+        if let Some(Err(m)) = corpo.conteudo.as_ref().map(Conteudo::confere) {
+            return recusa(422, "conteudo_invalido", m);
+        }
+        self.limita("publica", &empresa.to_string(), 120, HORA)?;
         let agora = self.agora();
         let em = tempo::de_iso(&corpo.pago_em).unwrap_or(agora).min(agora);
         self.muda(empresa, doc, |t, p| {
+            // Numa transação só: ou entram a versão nova e a baixa, ou nenhuma. Validade vencida não impede receber.
+            if let (None, Some(conteudo)) = (p.pago_em, &corpo.conteudo) {
+                let ativo = p.ativo;
+                self.grava_versao(t, empresa, doc, conteudo, true)?;
+                t.execute("UPDATE orcamentos SET ativo = ?2 WHERE id = ?1", params![p.id, ativo])?;
+            }
             t.execute("UPDATE empresas SET rec_max = MAX(rec_max, ?2) WHERE id = ?1", [empresa, numero])?;
             t.execute(
                 "UPDATE orcamentos SET pago_em = ?2, pago_forma = NULLIF(?3, ''), pago_online = 0, recibo = ?4
@@ -376,7 +393,10 @@ impl App {
         let desde = if corpo.desde > ultimo { 0 } else { corpo.desde };
 
         let mut mudados: Vec<Publicado> = t
-            .prepare_cached(&format!("{COLUNAS} WHERE o.empresa_id = ?1 AND o.seq > ?2 ORDER BY o.seq LIMIT ?3"))?
+            .prepare_cached(&format!(
+                "{} WHERE o.empresa_id = ?1 AND o.seq > ?2 ORDER BY o.seq LIMIT ?3",
+                COLUNAS.replace("v.conteudo", "''") // o resumo não usa, e são até 300 por vez
+            ))?
             .query_map([empresa, desde, POR_VEZ as i64 + 1], le)?
             .collect::<Result<_, _>>()?;
         let mais = mudados.len() > POR_VEZ;

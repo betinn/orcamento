@@ -45,7 +45,7 @@ async function telaInicio() {
     return `
     <li><a class="doc" href="#/doc/${e(d.id)}">
       <span class="doc-quem"><strong>${e(d.cliente.nome)}</strong>
-        <small>${codigoDoDocumento(d)} · ${dataBR(emitidoEm(d))}</small></span>
+        <small>${e(codigoDoDocumento(d))} · ${dataBR(emitidoEm(d))}</small></span>
       <span class="doc-quanto"><strong>${brl(totais(d).total)}</strong>
         <span class="selo ${classe}">${texto}</span></span>
     </a></li>`;
@@ -639,7 +639,9 @@ app.addEventListener('change', async (ev) => {
   const el = ev.target;
   if (el.id === 'importa-arquivo' && el.files[0]) {
     try {
-      const n = await db.importa(JSON.parse(await el.files[0].text()));
+      const copia = JSON.parse(await el.files[0].text());
+      if (!confirm('Importar este arquivo? Ele pode trazer dados da empresa, chave Pix e acesso a links. Só importe um arquivo que você mesmo exportou.')) { el.value = ''; return; }
+      const n = await db.importa(copia);
       await nuvem.carrega();
       recado(n === 1 ? '1 documento importado.' : n + ' documentos importados.');
       desenhaTela();

@@ -68,6 +68,12 @@ test('outro aparelho publicou uma versão nova', () => {
   assert.ok(alterado(junto));
 });
 
+test('link refeito em outro aparelho, com o mesmo número de versão: busca o conteúdo', () => {
+  const r = resumo({ codigo: 'outro', url: 'https://x/o/outro' });
+  assert.ok(precisaDoConteudo(enviado(), r));
+  assert.equal(aplica(enviado(), r), null, 'sem o conteúdo, o link novo não gruda no preço antigo');
+});
+
 test('documento que só existe no servidor aparece no aparelho novo', () => {
   const d = aplica(undefined, resumo({ aprovadoEm: 2, pago: { ...ONLINE, recibo: 'REC-0012', online: false } }), conteudoDe(doc()));
   assert.equal(d.id, 'doc-1');

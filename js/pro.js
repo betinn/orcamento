@@ -26,8 +26,9 @@ const TEXTOS = {
   vencido: (a) => `O ${a.rotulo} foi pago depois de vencido: ${brl(a.valor)}. A baixa foi feita.`,
 };
 
-const textoDoAviso = (a) => (a.de === 'pro'
-  ? `Chegou um pagamento de ${brl(a.valor)} pelo Pro, menor que o preço (${brl(a.cobrado)}). O Pro não foi liberado.`
+const textoDoAviso = (a) => (a.de === 'pro' && a.tipo === 'segundo'
+  ? `Chegou outro pagamento de ${brl(a.valor)} pela mesma compra do Pro. Ele não somou tempo. Escreva para contato@rascunhos.app para receber de volta.`
+  : a.de === 'pro' ? `Chegou um pagamento de ${brl(a.valor)} pelo Pro, menor que o preço (${brl(a.cobrado)}). O Pro não foi liberado.`
   : (TEXTOS[a.tipo] || TEXTOS.menor)(a));
 
 export async function avisosDoInicio() {
@@ -149,7 +150,7 @@ export async function telaPro() {
       <h1>Pro</h1>
       <p class="para-quem">${ativo ? 'Ativo até ' + dataBR(conta.proAte) + '.' : 'O documento com a cara da sua empresa.'}</p>
       <ul class="vantagens">
-        <li>Links sem limite${planos ? ` (no grátis são ${planos.linksGratis} por mês)` : ''}</li>
+        <li>Links sem limite${planos ? ` (no grátis são ${Number(planos.linksGratis)} por mês)` : ''}</li>
         <li>Sua logo e a cor da sua empresa</li>
         <li>3 modelos de documento</li>
         <li>Sem a linha “feito em orcamento.rascunhos.app”</li>

@@ -34,8 +34,9 @@ orcamento.rascunhos.app {
 		Referrer-Policy "strict-origin-when-cross-origin"
 		Strict-Transport-Security "max-age=31536000"
 		Cache-Control "no-cache"
-		-Server
 	}
+	# Em linha própria: dentro do bloco, ele adiaria todos os cabeçalhos, e estes venceriam os de /o/ e /api/.
+	header -Server
 	@manifest path *.webmanifest
 	header @manifest Content-Type "application/manifest+json"
 
@@ -58,6 +59,8 @@ orcamento.rascunhos.app {
 			max_size 512KB
 		}
 		reverse_proxy 127.0.0.1:5100 {
+			# O Caddy recebe o corpo inteiro antes de passar adiante: envio lento não ocupa o servidor.
+			request_buffers 512KB
 			transport http {
 				dial_timeout 3s
 				response_header_timeout 40s

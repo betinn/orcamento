@@ -152,9 +152,9 @@ export async function apagaDepois(id) {
 }
 
 // Mudança feita no aparelho num documento com link: grava a pendência e tenta enviar.
-// Se o documento mudou depois do último envio, a versão nova vai antes: a baixa é do que está na tela.
+// Se o documento mudou depois do último envio, a baixa leva o conteúdo junto: ela é do que está na tela.
 export const comPendencia = (doc, pendencia) => (doc.link
-  ? { pendencias: [...(doc.pendencias || []), ...(alterado(doc) && pendencia.op === 'pago' ? [{ op: 'publica' }] : []), pendencia] }
+  ? { pendencias: [...(doc.pendencias || []), pendencia.op === 'pago' && alterado(doc) ? { ...pendencia, comConteudo: true } : pendencia] }
   : {});
 
 export const pendenciaDePago = (doc) => ({ op: 'pago', corpo: { recibo: codigoDoRecibo(doc), pagoEm: doc.pagoEm, forma: doc.formaPaga || doc.formaPagamento || '' } });
@@ -178,11 +178,17 @@ async function enviaPendencias() {
     for (const p of pendencias || []) {
       let resumo = null;
       try {
-        resumo = p.op === 'publica'
-          ? await meu('PUT', 'orcamentos/' + id, conteudoDe(await db.um('documentos', id), await db.config('dados')))
-          : await meu('POST', `orcamentos/${id}/${p.op}`, p.corpo);
+        const corpo = p.comConteudo ? { ...p.corpo, conteudo: conteudoDe(await db.um('documentos', id), await db.config('dados')) } : p.corpo;
+        resumo = await meu('POST', `orcamentos/${id}/${p.op}`, corpo);
       }
-      catch (erro) { if (passageiro(erro) || erro.codigo === 'sem_acesso') throw erro; }
+      catch (erro) {
+        if (passageiro(erro) || erro.codigo === 'sem_acesso') throw erro;
+        if (p.op === 'pago') {
+          // O servidor não aceitou a baixa. O recibo daqui não pode ser desfeito por ele: o documento fica, sem o link.
+          await db.muda('documentos', id, (d) => d && { ...d, link: null, pendencias: null });
+          break;
+        }
+      }
       await db.muda('documentos', id, (d) => {
         if (!d) return null;
         const resto = (d.pendencias || []).slice(1);

@@ -140,7 +140,7 @@ fn serve(caminho: &str) {
     );
     let linha = |nome: &str| std::thread::Builder::new().name(nome.into()).stack_size(PILHA);
     let mut linhas = Vec::new();
-    for _ in 0..8 {
+    for _ in 0..16 {
         let (app, porta) = (app.clone(), porta.try_clone().expect("cópia da porta"));
         let trabalho = move || {
             loop {

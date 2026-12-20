@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { contraste, corDaImagem, legivel, sobre } from '../js/cores.js';
+import { documentoValido } from '../js/db.js';
 import { SERVICOS } from '../js/servicos.js';
 import { totais } from '../js/formato.js';
 import { aparenciaAtual, pro, usaConta } from '../js/plano.js';
@@ -87,4 +88,12 @@ test('o plano vence sozinho e nada se perde', () => {
   assert.equal(pro(conta.proAte + 1), false);
   usaConta({ ...conta, proAte: Date.now() - 1 }, { url: 'data:x' });
   assert.deepEqual(aparenciaAtual(), { pro: false, logo: '', cor: '#15305b', modelo: 'classico' });
+});
+
+test('backup mexido não traz link de outro site nem código no lugar de número', () => {
+  const bom = { id: 'a-1', numero: 3, cliente: { nome: 'x' }, itens: [], link: { url: 'https://s/o/abc' } };
+  assert.deepEqual(documentoValido(bom, 'https://s').link, bom.link);
+  const mau = documentoValido({ ...bom, numero: '<img>', link: { url: 'https://s.mau/o/abc' }, pendencias: [1] }, 'https://s');
+  assert.deepEqual([mau.numero, mau.link, mau.pendencias], [null, null, null]);
+  for (const d of [null, {}, { ...bom, id: '"><b>' }, { ...bom, itens: 1 }]) assert.equal(documentoValido(d, 'https://s'), null);
 });
