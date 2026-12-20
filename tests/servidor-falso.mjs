@@ -83,11 +83,11 @@ createServer(async (req, res) => {
   const [, area, resto] = /^\/(api|o)\/([\w/-]*)$/.exec(url.pathname) || [];
   if (area) {
     const headers = { ...req.headers, 'x-forwarded-for': '203.0.113.9' };
-    const p = request({ host: '127.0.0.1', port: PORTA_API, method: req.method, path: `/${area}/${resto}?${url.searchParams}`, headers }, (r) => {
+    const p = request({ host: '127.0.0.1', port: PORTA_API, method: req.method, path: `/${area === 'o' ? 'o' : 'api'}/${resto.split('/').map(encodeURIComponent).join('/')}?${url.searchParams}`, headers }, (r) => {
       const saida = { ...padrao, 'Referrer-Policy': 'no-referrer' };
       for (const nome of ['Content-Type', 'Cache-Control', 'X-Robots-Tag', 'Retry-After']) if (r.headers[nome.toLowerCase()]) saida[nome] = r.headers[nome.toLowerCase()];
       // A API só manda de volta para o próprio site.
-      if (r.headers.location) { const volta = new URL(r.headers.location, SITE); saida.Location = SITE + volta.pathname + volta.hash; }
+      if (r.headers.location) { const volta = new URL(r.headers.location, SITE); saida.Location = `${SITE}/${volta.pathname.slice(1)}${volta.hash}`; }
       res.writeHead(r.statusCode, saida);
       r.pipe(res);
     });
