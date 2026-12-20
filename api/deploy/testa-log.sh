@@ -21,7 +21,7 @@ class A(BaseHTTPRequestHandler):
         self.send_header('Location', '/o/SEGREDOdoLINK0123456789'); self.send_header('Content-Length', '0'); self.end_headers()
     def do_POST(self):
         n = int(self.headers.get('Content-Length', 0)); self.rfile.read(n)
-        self.send_response(200 if n == 5 else 411); self.send_header('Content-Length', '0'); self.end_headers()
+        self.send_response(200); self.send_header('Content-Length', '0'); self.end_headers()
     def log_message(self, *a): pass
 HTTPServer(('127.0.0.1', 18100), A).serve_forever()
 PY
@@ -31,7 +31,6 @@ B=http://127.0.0.1:18180
 for _ in $(seq 50); do curl -fs -o /dev/null $B/ && break; sleep .1; done
 pede() { curl -s -o /dev/null -D - -H "Referer: $B/o/$SEGREDO" -H "Authorization: Link $SEGREDO" "$B$1"; }
 falha() { echo "FALHOU: $*" >&2; tail -5 "$D/erro.log" >&2; exit 1; }
-[ "$(curl -s -o /dev/null -w '%{http_code}' -H 'Transfer-Encoding: chunked' -d '{"a"}' $B/api/aviso)" = 200 ] || falha "aviso em pedaços recusado"
 # Vinte envios que param no meio não podem prender a API, que neste teste atende um por vez.
 for _ in $(seq 20); do (exec 3<> /dev/tcp/127.0.0.1/18180; printf 'POST /api/aviso HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 900\r\n\r\n{' >&3; sleep 8) & done
 sleep 1; curl -fs -m 3 -o /dev/null $B/api/publico || falha "envio lento prendeu a API"

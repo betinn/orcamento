@@ -173,7 +173,7 @@ fn serve(caminho: &str) {
 struct Cabecalho {
     metodo: String,
     url: String,
-    tamanho: usize,
+    tamanho: Option<usize>,
     em_pedacos: bool,
     espera_continuar: bool,
     autorizacao: Option<String>,
@@ -190,7 +190,7 @@ fn le_cabecalho(texto: &str) -> Option<Cabecalho> {
     let mut c = Cabecalho {
         metodo: metodo.into(),
         url: url.into(),
-        tamanho: 0,
+        tamanho: None,
         em_pedacos: false,
         espera_continuar: false,
         autorizacao: None,
@@ -200,15 +200,48 @@ fn le_cabecalho(texto: &str) -> Option<Cabecalho> {
         let Some((nome, valor)) = linha.split_once(':') else { continue };
         let valor = valor.trim();
         match nome.trim().to_ascii_lowercase().as_str() {
-            "content-length" => c.tamanho = valor.parse().ok()?,
-            "transfer-encoding" => c.em_pedacos = true,
+            "content-length" => c.tamanho = Some(valor.parse().ok()?),
+            "transfer-encoding" if valor.eq_ignore_ascii_case("chunked") => c.em_pedacos = true,
+            "transfer-encoding" => return None,
             "expect" => c.espera_continuar = valor.eq_ignore_ascii_case("100-continue"),
             "authorization" => c.autorizacao = Some(valor.into()),
             "x-forwarded-for" => c.veio_de = Some(valor.into()),
             _ => {}
         }
     }
-    Some(c)
+    // As duas formas de dizer o tamanho juntas é pedido malfeito.
+    (!c.em_pedacos || c.tamanho.is_none()).then_some(c)
+}
+
+/// Junta um corpo mandado em pedaços ("chunked"), como alguns serviços mandam os avisos. `None` enquanto falta parte.
+fn junta_pedacos(mut resto: &[u8]) -> Result<Option<Vec<u8>>, u16> {
+    let mut corpo = Vec::new();
+    loop {
+        let Some(i) = resto.windows(2).position(|w| w == b"\r\n") else {
+            return if resto.len() > 256 { Err(400) } else { Ok(None) };
+        };
+        let linha = std::str::from_utf8(&resto[..i]).map_err(|_| 400u16)?;
+        let tamanho = linha.split(';').next().unwrap_or("").trim();
+        if tamanho.is_empty() || !tamanho.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err(400);
+        }
+        let n = usize::from_str_radix(tamanho, 16).map_err(|_| 413u16)?;
+        if n == 0 {
+            return Ok(Some(corpo)); // o que vier depois não interessa: a conexão é de um pedido só
+        }
+        if n > CORPO_MAXIMO || corpo.len() + n > CORPO_MAXIMO {
+            return Err(413);
+        }
+        resto = &resto[i + 2..];
+        if resto.len() < n + 2 {
+            return Ok(None);
+        }
+        if &resto[n..n + 2] != b"\r\n" {
+            return Err(400);
+        }
+        corpo.extend_from_slice(&resto[..n]);
+        resto = &resto[n + 2..];
+    }
 }
 
 /// Endereço real do cliente: o último do X-Forwarded-For, que é o que o Caddy pôs. Só vale vindo desta máquina.
@@ -281,20 +314,29 @@ fn le_pedido(conexao: &mut TcpStream) -> Result<(Cabecalho, Vec<u8>), Option<u16
     };
     let texto = std::str::from_utf8(&dados[..fim]).map_err(|_| Some(400))?;
     let c = le_cabecalho(texto).ok_or(Some(400))?;
-    if c.em_pedacos {
-        return Err(Some(411));
-    }
-    if c.tamanho > CORPO_MAXIMO {
+    let tamanho = c.tamanho.unwrap_or(0);
+    if tamanho > CORPO_MAXIMO {
         return Err(Some(413));
     }
     let mut corpo = dados.split_off(fim + 4);
-    if c.espera_continuar && corpo.len() < c.tamanho {
+    if c.espera_continuar && (c.em_pedacos || corpo.len() < tamanho) {
         conexao.write_all(b"HTTP/1.1 100 Continue\r\n\r\n").map_err(|_| None)?;
     }
-    while corpo.len() < c.tamanho {
+    if c.em_pedacos {
+        loop {
+            if let Some(inteiro) = junta_pedacos(&corpo).map_err(Some)? {
+                return Ok((c, inteiro));
+            }
+            if corpo.len() > 2 * CORPO_MAXIMO {
+                return Err(Some(413));
+            }
+            le(conexao, &mut corpo)?;
+        }
+    }
+    while corpo.len() < tamanho {
         le(conexao, &mut corpo)?;
     }
-    corpo.truncate(c.tamanho);
+    corpo.truncate(tamanho);
     Ok((c, corpo))
 }
 
@@ -336,4 +378,39 @@ fn escreve(conexao: &mut TcpStream, r: &Resposta, sem_corpo: bool) -> std::io::R
         saida.push_str(&r.corpo);
     }
     conexao.write_all(saida.as_bytes())
+}
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+
+    #[test]
+    fn corpo_em_pedacos() {
+        let junta = |s: &str| junta_pedacos(s.as_bytes()).map(|v| v.map(|v| String::from_utf8(v).unwrap()));
+        let inteiro = "4\r\n{\"a\"\r\n3;x=1\r\n:1}\r\n0\r\n\r\n";
+        assert_eq!(junta(inteiro), Ok(Some("{\"a\":1}".into())));
+        let fim = inteiro.len() - 2;
+        for i in 0..fim {
+            assert_eq!(junta(&inteiro[..i]), Ok(None), "{i}");
+        }
+        for ruim in ["-1\r\n", "\r\n", "g\r\n", "1\r\nabc\r\n"] {
+            assert_eq!(junta(ruim), Err(400), "{ruim:?}");
+        }
+        assert_eq!(junta("fffffff\r\n"), Err(413));
+        assert_eq!(junta("ffffffffffffffffffff\r\n"), Err(413));
+    }
+
+    #[test]
+    fn cabecalhos() {
+        let le = |s: &str| le_cabecalho(&format!("POST /api/aviso HTTP/1.1\r\n{s}"));
+        assert!(le("Transfer-Encoding: chunked").unwrap().em_pedacos);
+        assert_eq!(le("Content-Length: 5").unwrap().tamanho, Some(5));
+        for ruim in [
+            "Transfer-Encoding: gzip, chunked",
+            "Content-Length: 5\r\nTransfer-Encoding: chunked",
+            "Content-Length: -1",
+        ] {
+            assert!(le(ruim).is_none(), "{ruim}");
+        }
+    }
 }
