@@ -899,12 +899,12 @@ fn compra_vencimento_e_renovacao_do_pro() {
     let antes = m.ok("POST", "/api/pro/comprar", &e, mensal.clone());
     assert_eq!(antes, m.ok("POST", "/api/pro/comprar", &e, mensal));
     let (tag, nsu, valor) = m.ultimo_link();
-    assert_eq!((tag.as_str(), valor), ("dono", 1990));
+    assert_eq!((tag.as_str(), valor), ("dono", 1500));
     m.paga("dono", &nsu, "barata", 100);
     assert_eq!(m.pro_ate(&e), 0);
     assert_eq!(avisos(&m.sincroniza(&e)), ["menor"]);
 
-    m.paga("dono", &nsu, "certa", 1990);
+    m.paga("dono", &nsu, "certa", 1500);
     let um_mes = m.pro_ate(&e);
     assert!((um_mes - tempo::mais_meses(inicio, 1)).abs() < 60);
     assert_eq!(m.assuntos(), ["Pro ativado"]);
@@ -917,7 +917,7 @@ fn compra_vencimento_e_renovacao_do_pro() {
     assert_eq!(m.pro_ate(&e), um_mes);
 
     // Outra transação pela mesma compra não soma tempo: a pessoa é avisada.
-    m.paga("dono", &nsu, "repetida", 1990);
+    m.paga("dono", &nsu, "repetida", 1500);
     assert_eq!(m.pro_ate(&e), um_mes);
     assert!(avisos(&m.sincroniza(&e)).iter().any(|a| a == "segundo"));
 
