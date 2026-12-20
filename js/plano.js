@@ -1,23 +1,23 @@
-// O que é grátis e o que seria pago. Hoje tudo está liberado e não existe cobrança.
-// Quando a cobrança for ligada, a mudança começa aqui: troque `cobrancaLigada`
-// e faça `assinante` vir de onde a assinatura for guardada.
+// Único ponto do app que diz o que o plano libera. Quem decide é o servidor: aqui fica a última resposta dele, para
+// valer também sem internet.
 
-const cobrancaLigada = false;
-const assinante = false;
+import { MARCA } from './cores.js';
 
-// pago: true = entraria no plano pago quando a cobrança for ligada.
-const RECURSOS = {
-  logo: { pago: true },         // logo no cabeçalho do documento
-  modelos: { pago: true },      // outros modelos de documento
-  semRodape: { pago: true },    // tirar a linha "feito em orcamento.rascunhos.app"
-};
+export const MODELOS = [['classico', 'Clássico'], ['faixa', 'Faixa'], ['simples', 'Simples']];
+export const RODAPE = 'feito em orcamento.rascunhos.app';
 
-export function liberado(recurso) {
-  const r = RECURSOS[recurso];
-  if (!r) return false;
-  if (!cobrancaLigada) return recurso !== 'semRodape';
-  return !r.pago || assinante;
+let conta = null;
+let logo = null;
+
+export function usaConta(novaConta, novaLogo) {
+  conta = novaConta;
+  logo = novaLogo;
 }
 
-// Único ponto que decide se o documento leva a linha de divulgação.
-export const rodapeDoDocumento = () => (liberado('semRodape') ? '' : 'feito em orcamento.rascunhos.app');
+export const pro = (agora = Date.now()) => !!conta?.proAte && conta.proAte > agora;
+
+// Como os documentos gerados neste aparelho saem agora.
+export function aparenciaAtual() {
+  if (!pro()) return { pro: false, logo: '', cor: MARCA, modelo: 'classico' };
+  return { pro: true, logo: logo?.url || '', cor: conta.aparencia?.cor || MARCA, modelo: conta.aparencia?.modelo || 'classico' };
+}

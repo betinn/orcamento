@@ -1,0 +1,94 @@
+# Bloco do site. O código do link do cliente abre o orçamento, então ele não pode ir para log nenhum:
+# nem no endereço, nem no Referer, nem no Location de uma resposta, nem no log de erro do próprio Caddy.
+# testa-log.sh confere isso.
+
+# Opções globais, no topo do arquivo: o log de erro (journal) também leva o endereço pedido.
+{
+	log {
+		format filter {
+			request>uri regexp "^(/o/|/api/orcamentos/|/api/volta\?).*" "$1-"
+			request>headers>Referer regexp "(/o/).*" "$1-"
+		}
+	}
+}
+
+orcamento.rascunhos.app {
+	log {
+		output file /var/log/caddy/orcamento.log {
+			roll_size 20MiB
+			roll_keep 20
+			roll_keep_for 720h
+		}
+		format filter {
+			wrap json
+			request>uri regexp "^(/o/|/api/orcamentos/|/api/volta\?).*" "$1-"
+			request>headers>Referer regexp "(/o/).*" "$1-"
+			resp_headers>Location delete
+		}
+	}
+	encode zstd gzip
+
+	header {
+		Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self'; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Strict-Transport-Security "max-age=31536000"
+		Cache-Control "no-cache"
+	}
+	# Em linha própria: dentro do bloco, ele adiaria todos os cabeçalhos, e estes venceriam os de /o/ e /api/.
+	header -Server
+	@manifest path *.webmanifest
+	header @manifest Content-Type "application/manifest+json"
+
+	# Sinal anônimo de uso, sem corpo: a contagem sai do log de acesso.
+	handle /evento {
+		request_body {
+			max_size 1KB
+		}
+		respond 204
+	}
+
+	@servidor path /api/* /o/*
+	handle @servidor {
+		header {
+			>Referrer-Policy "no-referrer"
+			>X-Robots-Tag "noindex, nofollow"
+			>Cache-Control "no-store"
+		}
+		request_body {
+			max_size 512KB
+		}
+		reverse_proxy 127.0.0.1:5100 {
+			# O Caddy recebe o corpo inteiro antes de passar adiante: envio lento não ocupa o servidor.
+			request_buffers 512KB
+			transport http {
+				dial_timeout 3s
+				response_header_timeout 40s
+			}
+		}
+	}
+
+	# O pacote do deploy traz o servidor nesta pasta. O deploy a tira daqui, e ela nunca é servida.
+	handle /.servidor* {
+		error 404
+	}
+	handle {
+		root * /srv/rascunhos/orcamento
+		file_server
+	}
+
+	# Erro sai com os mesmos cabeçalhos e sem corpo.
+	handle_errors {
+		header {
+			Content-Security-Policy "default-src 'none'; frame-ancestors 'none'"
+			X-Content-Type-Options "nosniff"
+			Referrer-Policy "no-referrer"
+			Strict-Transport-Security "max-age=31536000"
+			Cache-Control "no-cache"
+			-Server
+		}
+		@falhou path /api/* /o/*
+		header @falhou X-Robots-Tag "noindex, nofollow"
+		respond {err.status_code}
+	}
+}

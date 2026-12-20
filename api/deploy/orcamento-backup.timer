@@ -1,0 +1,11 @@
+# /etc/systemd/system/orcamento-backup.timer
+
+[Unit]
+Description=Orcamento e recibo: copia diaria do banco
+
+[Timer]
+OnCalendar=*-*-* 03:40:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

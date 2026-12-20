@@ -1,0 +1,19 @@
+# Runs the tests and the same build used by the deploy on every pull request. Publishes nothing.
+name: testes
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  testes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: bash api/deploy/constroi.sh

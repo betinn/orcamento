@@ -1,0 +1,23 @@
+[package]
+name = "orcamento-api"
+version = "1.0.0"
+edition = "2024"
+description = "Servidor do Orçamento e recibo: links, pagamento pela InfinitePay e plano Pro, sobre SQLite"
+publish = false
+
+[dependencies]
+ring = "0.17"
+rusqlite = { version = "0.42", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+# float_roundtrip: a quantidade fracionada tem de chegar igual à do navegador, bit a bit.
+serde_json = { version = "1", features = ["float_roundtrip"] }
+# TLS com ring (já usado para hash e sorteio) e as raízes da Mozilla embutidas: o binário não depende da VM.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+ureq = { version = "3", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"] }
+
+# Binário pequeno e rápido: otimização do programa inteiro, sem dados de depuração.
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true
