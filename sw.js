@@ -1,10 +1,10 @@
 // Deixa o app abrir sem internet depois da primeira visita.
 // Com rede, busca sempre a versão nova; sem rede (ou rede lenta), usa a cópia guardada.
 
-const CACHE = 'orcamento-v2';
+const CACHE = 'orcamento-v3';
 const ARQUIVOS = [
   './', 'privacidade.html', 'termos.html', 'manifest.webmanifest', 'css/app.css',
-  'js/app.js', 'js/cores.js', 'js/db.js', 'js/documento.js', 'js/evento.js', 'js/extenso.js', 'js/formato.js',
+  'js/app.js', 'js/copia.js', 'js/cores.js', 'js/db.js', 'js/documento.js', 'js/evento.js', 'js/extenso.js', 'js/formato.js',
   'js/inicio.js', 'js/nuvem.js', 'js/pdf.js', 'js/pix.js', 'js/plano.js', 'js/pro.js', 'js/qr.js', 'js/servicos.js',
   'js/situacao.js', 'js/tela.js',
   'icones/icone.svg', 'icones/icone-180.png', 'icones/icone-192.png', 'icones/icone-512.png',

@@ -1,6 +1,9 @@
 // Dados no aparelho (IndexedDB): documentos, clientes e configurações. Tudo funciona sem internet.
 // Chaves de config: dados (da empresa), contadores, acesso (segredo deste aparelho no servidor), conta e logo (última
 // resposta do servidor), sinc (até onde já recebeu), apagar (pedidos de apagar que ainda não chegaram ao servidor).
+// Com e-mail, a cópia na conta usa: copiado (resumo e versão de cada registro salvo), copiaSeq (até onde já recebeu),
+// apagados (documentos apagados aqui, a avisar), restaurar (documentos que vieram de um arquivo importado), semSalvar
+// (por que ainda há mudança só aqui) e desligado (o servidor não reconhece mais este aparelho).
 
 const NOME = 'orcamento';
 const VERSAO = 1;
@@ -70,6 +73,30 @@ export async function muda(nome, id, fn) {
   });
 }
 
+// Como `muda`, para o que vem do servidor: não mexe nas datas, porque ninguém editou nada aqui. `false` apaga.
+export async function troca(nome, id, fn) {
+  const t = (await abre()).transaction(nome, 'readwrite');
+  const s = t.objectStore(nome);
+  return new Promise((ok, erro) => {
+    let novo = null;
+    let falha = null;
+    const pedido = s.get(id);
+    pedido.onsuccess = () => {
+      try {
+        novo = fn(pedido.result);
+        if (novo === false) s.delete(id);
+        else if (novo) {
+          const criadoEm = novo.criadoEm || agora();
+          novo = { ...novo, id, criadoEm, atualizadoEm: novo.atualizadoEm || criadoEm };
+          s.put(novo);
+        }
+      } catch (e) { falha = e; t.abort(); }
+    };
+    t.oncomplete = () => ok(novo || null);
+    t.onabort = t.onerror = () => erro(falha || t.error);
+  });
+}
+
 export async function mudaConfig(chave, fn) {
   const t = (await abre()).transaction('config', 'readwrite');
   const s = t.objectStore('config');
@@ -92,8 +119,8 @@ export async function config(chave, padrao = null) {
   return r ? r.valor : padrao;
 }
 
-export async function guardaConfig(chave, valor) {
-  await espera((await loja('config', 'readwrite')).put({ chave, valor, atualizadoEm: agora() }));
+export async function guardaConfig(chave, valor, quando = agora()) {
+  await espera((await loja('config', 'readwrite')).put({ chave, valor, atualizadoEm: quando }));
 }
 
 // Numeração por tipo. O contador só sobe, então um número nunca volta, mesmo depois de apagar.
@@ -115,7 +142,9 @@ export async function proximoNumero(tipo) {
 }
 
 // Só valem neste aparelho, neste momento: não vão no backup nem entram por ele.
-const SO_DAQUI = ['sinc', 'apagar', 'juntar', 'compra', 'avisos', 'planos', 'recadoDaConta'];
+const SO_DAQUI = [
+  'sinc', 'apagar', 'juntar', 'compra', 'avisos', 'planos', 'recadoDaConta', 'copiado', 'copiaSeq', 'apagados', 'restaurar', 'semSalvar', 'desligado',
+];
 
 // O arquivo pode ter sido mexido: número tem de ser número, e o link tem de ser deste site.
 export function documentoValido(d, site) {
@@ -152,7 +181,7 @@ export async function importa(backup) {
     config: new Map((await todos('config')).map((r) => [r.chave, r])),
   };
   const t = db.transaction(['documentos', 'clientes', 'config'], 'readwrite');
-  let entraram = 0;
+  const entraram = [];
   for (const nome of ['documentos', 'clientes']) {
     for (const lido of backup[nome] || []) {
       const r = nome === 'documentos' ? documentoValido(lido, location.origin) : lido;
@@ -160,7 +189,7 @@ export async function importa(backup) {
       const atual = atuais[nome].get(r.id);
       if (atual && String(atual.atualizadoEm) >= String(r.atualizadoEm)) continue;
       t.objectStore(nome).put(r);
-      if (nome === 'documentos') entraram++;
+      if (nome === 'documentos') entraram.push(r.id);
     }
   }
   for (const r of backup.config || []) {
@@ -178,7 +207,11 @@ export async function importa(backup) {
       t.objectStore('config').put(r);
     }
   }
+  // O que entrou por arquivo volta para a conta, mesmo que já tenha sido apagado nela.
+  t.objectStore('config').put({ chave: 'restaurar', valor: [...new Set([...(atuais.config.get('restaurar')?.valor || []), ...entraram])], atualizadoEm: agora() });
+  const apagados = Object.entries(atuais.config.get('apagados')?.valor || {}).filter(([id]) => !entraram.includes(id));
+  t.objectStore('config').put({ chave: 'apagados', valor: Object.fromEntries(apagados), atualizadoEm: agora() });
   t.objectStore('config').delete('sinc'); // na próxima sincronização, recebe tudo de novo
   await new Promise((ok, erro) => { t.oncomplete = ok; t.onerror = () => erro(t.error); });
-  return entraram;
+  return entraram.length;
 }

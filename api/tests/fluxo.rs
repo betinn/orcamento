@@ -1141,3 +1141,179 @@ fn limite_por_endereco() {
     let aviso = json!({ "order_nsu": "a", "transaction_nsu": "b", "slug": "c" });
     assert_eq!(m.pede_de("2001:db8::1", "POST", "/api/aviso", "", aviso).0, 200);
 }
+
+// ---------- Cópia na conta ----------
+
+fn muda(tipo: &str, id: &str, base: i64, em: i64, corpo: Value) -> Value {
+    json!({ "tipo": tipo, "id": id, "base": base, "em": em, "corpo": corpo })
+}
+
+impl Mesa {
+    fn copia(&self, quem: &str, desde: i64, mudancas: Value) -> Value {
+        self.ok("POST", "/api/copia", quem, json!({ "desde": desde, "mudancas": mudancas }))
+    }
+
+    /// Conta com dois aparelhos.
+    fn dois_aparelhos(&self) -> (String, String) {
+        let a = self.entra(&self.empresa(), "ana@exemplo.com");
+        let b = self.entra("", "ana@exemplo.com");
+        assert_ne!(a, b);
+        (a, b)
+    }
+}
+
+#[test]
+fn copia_so_com_email_e_so_da_propria_conta() {
+    let m = mesa();
+    let mudanca = || json!([muda("doc", "doc-00001", 0, 1000, json!({ "x": 1 }))]);
+    assert_eq!(m.pede("POST", "/api/copia", "", json!({})).0, 401);
+    let sem = m.empresa();
+    assert_eq!(m.erro("POST", "/api/copia", &sem, json!({ "mudancas": mudanca() })), "sem_email");
+
+    let (a, b) = m.dois_aparelhos();
+    let outra = m.entra("", "outra@exemplo.com");
+    let v = m.copia(&a, 0, mudanca());
+    assert_eq!(
+        (v["aceitos"].as_array().unwrap().len(), v["registros"].as_array().unwrap().len()),
+        (1, 0)
+    );
+    assert_eq!(m.copia(&b, 0, json!([]))["registros"][0]["corpo"], json!({ "x": 1 }));
+    assert!(m.copia(&outra, 0, json!([]))["registros"].as_array().unwrap().is_empty());
+
+    // Apagar a conta leva a cópia junto.
+    m.ok("DELETE", "/api/empresa", &a, NADA);
+    let nova = m.entra("", "ana@exemplo.com");
+    assert!(m.copia(&nova, 0, json!([]))["registros"].as_array().unwrap().is_empty());
+}
+
+#[test]
+fn copia_com_dois_aparelhos_mudando_o_mesmo_documento() {
+    let m = mesa();
+    let (a, b) = m.dois_aparelhos();
+    let manda = |quem: &str, base: i64, em: i64, corpo: Value| m.copia(quem, 0, json!([muda("doc", "doc-00001", base, em, corpo)]));
+    let v1 = manda(&a, 0, 1000, json!({ "v": 1 }))["aceitos"][0]["versao"].as_i64().unwrap();
+    // Em cima da versão atual vale sempre, mesmo com o relógio do aparelho atrasado.
+    let v2 = manda(&b, v1, 500, json!({ "v": 2 }))["aceitos"][0]["versao"].as_i64().unwrap();
+    assert!(v2 > v1);
+    // Em cima da versão velha: só se for mais nova. A recusa devolve o que vale.
+    let r = manda(&a, v1, 400, json!({ "v": 3 }));
+    assert!(r["aceitos"].as_array().unwrap().is_empty());
+    assert_eq!(r["registros"][0]["corpo"], json!({ "v": 2 }));
+    assert_eq!(manda(&a, v1, 2000, json!({ "v": 4 }))["aceitos"].as_array().unwrap().len(), 1);
+    // O mesmo conteúdo não cria versão.
+    let seq = m.copia(&b, 0, json!([]))["seq"].clone();
+    manda(&b, 0, 1, json!({ "v": 4 }));
+    assert_eq!(m.copia(&b, 0, json!([]))["seq"], seq);
+    // Relógio adiantado não vence para sempre.
+    manda(&a, 0, i64::MAX, json!({ "v": 5 }));
+    m.anda(10);
+    assert_eq!(
+        manda(&b, 0, m.app.agora() * 1000, json!({ "v": 6 }))["aceitos"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+}
+
+#[test]
+fn copia_apagada_some_dos_outros_e_so_volta_por_importacao() {
+    let m = mesa();
+    let (a, b) = m.dois_aparelhos();
+    let agora = m.app.agora() * 1000;
+    let link = m.publica(&a, "doc-00001", 1000);
+    m.copia(&a, 0, json!([muda("doc", "doc-00001", 0, agora - 5000, json!({ "v": 1 }))]));
+    m.copia(&a, 0, json!([muda("doc", "doc-00001", 0, agora - 1000, NADA)]));
+    assert_eq!(m.copia(&b, 0, json!([]))["registros"][0]["corpo"], NADA);
+    assert_eq!(m.pede("GET", "/api/publico", &link, NADA).0, 404, "o link apagado junto não abre");
+
+    let velho = muda("doc", "doc-00001", 0, agora - 5000, json!({ "v": 1 }));
+    assert!(m.copia(&b, 0, json!([velho.clone()]))["aceitos"].as_array().unwrap().is_empty());
+    let mut importado = velho;
+    importado["restaura"] = json!(true);
+    assert_eq!(m.copia(&b, 0, json!([importado]))["aceitos"].as_array().unwrap().len(), 1);
+
+    // A marca de apagado sai depois de dois anos. O documento, nunca.
+    m.copia(&a, 0, json!([muda("doc", "doc-00002", 0, agora, NADA)]));
+    m.anda(800 * DIA);
+    m.app.limpa().unwrap();
+    let v = m.copia(&b, 0, json!([]));
+    assert_eq!(v["registros"].as_array().unwrap().len(), 1);
+    assert_eq!(v["registros"][0]["id"], "doc-00001");
+}
+
+#[test]
+fn copia_nao_apaga_o_que_o_cliente_pagou_depois() {
+    let m = mesa();
+    let (a, b) = m.dois_aparelhos();
+    m.ok("PUT", "/api/tag", &a, json!({ "tag": "loja" }));
+    let antes = m.app.agora() * 1000;
+    m.copia(&a, 0, json!([muda("doc", "doc-00001", 0, antes, json!({ "v": 1 }))]));
+    let link = m.publica(&a, "doc-00001", 1000);
+    m.aprova(&link);
+    let nsu = m.abre_pagamento(&link);
+    m.anda(100);
+    m.paga("loja", &nsu, "tx-1", 1500);
+    let v = m.copia(&b, 0, json!([muda("doc", "doc-00001", 0, antes + 5000, NADA)]));
+    assert_eq!(v["registros"][0]["corpo"], json!({ "v": 1 }));
+    assert_eq!(m.pede("GET", "/api/publico", &link, NADA).0, 200);
+}
+
+#[test]
+fn copia_em_paginas_e_com_limites() {
+    let m = mesa();
+    let (a, b) = m.dois_aparelhos();
+    for parte in 0..3 {
+        let lote: Vec<Value> = (0..150)
+            .map(|i| muda("doc", &format!("doc-{parte}-{i:04}"), 0, 1000, json!({ "v": i })))
+            .collect();
+        assert_eq!(m.copia(&a, 0, json!(lote))["aceitos"].as_array().unwrap().len(), 150);
+    }
+    let (mut desde, mut vistos, mut voltas) = (0, 0, 0);
+    loop {
+        let v = m.copia(&b, desde, json!([]));
+        vistos += v["registros"].as_array().unwrap().len();
+        desde = v["seq"].as_i64().unwrap();
+        voltas += 1;
+        if v["mais"] == json!(false) {
+            break;
+        }
+    }
+    assert_eq!((vistos, voltas), (450, 3));
+    assert_eq!(
+        m.copia(&b, desde + 1, json!([]))["reinicia"],
+        json!(true),
+        "banco voltou de uma cópia"
+    );
+
+    for ruim in [
+        muda("outro", "a", 0, 0, json!({})),
+        muda("doc", "", 0, 0, json!({})),
+        muda("doc", "a/b", 0, 0, json!({})),
+        muda("doc", "a", 0, 0, json!([1])),
+    ] {
+        assert_eq!(m.erro("POST", "/api/copia", &a, json!({ "mudancas": [ruim] })), "pedido_invalido");
+    }
+    let grande = |n: usize| json!({ "t": "x".repeat(n) });
+    assert_eq!(
+        m.erro(
+            "POST",
+            "/api/copia",
+            &a,
+            json!({ "mudancas": [muda("doc", "g", 0, 0, grande(260 * 1024))] })
+        ),
+        "grande_demais"
+    );
+    let cheia = (0..200).find_map(|i| {
+        let (s, v) = m.pede(
+            "POST",
+            "/api/copia",
+            &a,
+            json!({ "desde": desde, "mudancas": [muda("doc", &format!("g{i}"), 0, 0, grande(250 * 1024))] }),
+        );
+        (s != 200).then(|| (i, v["erro"].clone()))
+    });
+    assert_eq!(cheia, Some((122, json!("conta_cheia"))));
+    // Apagar continua possível com a conta cheia.
+    m.copia(&a, desde, json!([muda("doc", "g0", 0, 1, NADA)]));
+}

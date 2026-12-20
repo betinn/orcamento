@@ -5,6 +5,7 @@
 //!   POST   /api/empresa                      cria a empresa e devolve o segredo
 //!   DELETE /api/empresa                      apaga tudo da empresa
 //!   POST   /api/sincronizar                  conta, situação dos orçamentos e avisos
+//!   POST   /api/copia                        manda e recebe documentos, clientes e dados (só conta com e-mail)
 //!   PUT    /api/orcamentos/{doc}             publica (ou publica de novo) o orçamento
 //!   GET    /api/orcamentos/{doc}             conteúdo publicado
 //!   DELETE /api/orcamentos/{doc}             apaga do servidor
@@ -24,6 +25,7 @@ pub mod banco;
 mod cliente;
 mod conta;
 pub mod conteudo;
+mod copia;
 pub mod imagem;
 pub mod limite;
 mod orcamentos;
@@ -291,6 +293,7 @@ impl App {
                 ok(match (metodo, resto) {
                     ("DELETE", ["empresa"]) => self.apaga_empresa(empresa),
                     ("POST", ["sincronizar"]) => self.sincroniza(empresa, &corpo(p, 4096)?),
+                    ("POST", ["copia"]) => self.copia(empresa, &corpo(p, CORPO_MAXIMO)?),
                     ("PUT", ["orcamentos", doc]) => {
                         self.limita("publica_ip", &ip, 300, HORA)?;
                         self.publica(empresa, doc, &corpo(p, CORPO_COMUM)?)
@@ -398,6 +401,7 @@ impl App {
             orcamentos::remove(&t, empresa, id, &doc, agora)?;
         }
         t.execute("DELETE FROM apagados WHERE em < ?1", [dois_anos])?;
+        t.execute("DELETE FROM copias WHERE corpo IS NULL AND em < ?1", [dois_anos * 1000])?;
         t.execute(
             "DELETE FROM empresas WHERE email IS NULL AND visto_em < ?1
              AND NOT EXISTS (SELECT 1 FROM orcamentos o WHERE o.empresa_id = empresas.id)",

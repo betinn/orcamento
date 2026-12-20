@@ -48,11 +48,51 @@ export async function avisosDoInicio() {
   return lista.join('');
 }
 
+// Onde os documentos estão salvos. Aparece sempre na lista: quem não entrou com e-mail precisa saber que só há uma cópia.
+export async function ondeFicam() {
+  const email = (await db.config('conta'))?.email;
+  if (!email) {
+    return `<div class="aviso"><p>Seus documentos estão salvos só neste aparelho. Entre com e-mail, grátis, para salvar tudo e ver em qualquer aparelho.</p>
+      <a class="botao-texto" href="#/entrar">Entrar com e-mail</a></div>`;
+  }
+  if (await db.config('desligado')) {
+    return `<div class="aviso atencao"><p>Este aparelho saiu da conta ${e(email)}. O que você fizer agora fica salvo só aqui.</p>
+      <a class="botao-texto" href="#/entrar">Entrar de novo</a></div>`;
+  }
+  const falta = await db.config('semSalvar');
+  if (falta) return `<div class="aviso atencao"><p>${e(falta)}</p></div>`;
+  return (await db.config('avisoDaConta')) ? '' : `
+    <div class="aviso"><p>Todos os seus orçamentos, recibos, clientes e dados ficam salvos na conta ${e(email)}. Entre com este e-mail para ver em outro aparelho.</p>
+      <button class="botao-texto" data-acao="conta-vista">Entendi</button></div>`;
+}
+
 // ---------- Blocos de "Seus dados" ----------
+
+async function blocoDaConta(conta) {
+  if (!conta?.email) {
+    return `<p class="nota">Seus documentos estão salvos só neste aparelho. Com e-mail, tudo fica salvo na sua conta e aparece em qualquer aparelho. É grátis.</p>
+      <div class="acoes"><a class="botao secundario" href="#/entrar">Entrar com e-mail</a></div>`;
+  }
+  if (await db.config('desligado')) {
+    return `<p class="nota">Este aparelho saiu da conta ${e(conta.email)}. O que você fizer agora fica salvo só aqui.</p>
+      <div class="acoes"><a class="botao secundario" href="#/entrar">Entrar de novo</a></div>
+      <div class="miudas"><button class="botao-texto" data-acao="sem-conta">Usar sem conta</button></div>`;
+  }
+  const falta = await nuvem.quantoFalta();
+  return `<p class="nota">Entrou como ${e(conta.email)}. ${falta
+    ? falta === 1 ? 'Falta salvar 1 mudança na conta.' : `Falta salvar ${falta} mudanças na conta.`
+    : 'Tudo salvo na conta.'}</p>
+    <div class="miudas"><button class="botao-texto" data-acao="sair">Sair</button>
+      <button class="botao-texto" data-acao="sair-dos-outros">Sair dos outros aparelhos</button></div>`;
+}
 
 export async function blocosDeDados() {
   const conta = await db.config('conta');
   return `
+    <section class="bloco">
+      <h2 class="titulo-secao">Conta</h2>
+      ${await blocoDaConta(conta)}
+    </section>
     <section class="bloco">
       <h2 class="titulo-secao">Receber pela InfinitePay</h2>
       <form id="f-tag" novalidate>
@@ -81,11 +121,6 @@ export async function blocosDeDados() {
         <li><a class="doc" href="#/aparencia"><span class="doc-quem"><strong>Logo, cor e modelo</strong><small>Como o documento sai</small></span>
           ${pro() ? '' : '<span class="doc-quanto"><span class="selo">Pro</span></span>'}</a></li>
       </ul>
-      ${conta?.email ? `
-        <p class="nota espaco">Entrou como ${e(conta.email)}.</p>
-        <div class="miudas"><button class="botao-texto" data-acao="sair">Sair</button>
-          <button class="botao-texto" data-acao="sair-dos-outros">Sair dos outros aparelhos</button></div>`
-      : '<div class="acoes"><a class="botao secundario" href="#/entrar">Entrar com e-mail</a></div>'}
     </section>`;
 }
 
@@ -113,7 +148,7 @@ export function telaEntrar(depois = '/dados') {
     <a class="voltar" href="#/dados">Seus dados</a>
     <form id="f-email" data-depois="${e(depois)}" novalidate>
       <h1>Entrar com e-mail</h1>
-      <p class="para-quem">Sem senha: você recebe um código.</p>
+      <p class="para-quem">Sem senha: você recebe um código. Seus orçamentos, recibos, clientes e dados ficam salvos na sua conta.</p>
       <label class="campo">E-mail
         <input name="email" type="email" value="${e(entrada?.email || '')}" autocomplete="email" required>
       </label>
@@ -271,11 +306,19 @@ export const acoes = {
     try { location.href = await nuvem.compra(el.dataset.plano); } catch (erro) { el.disabled = false; throw erro; }
   },
   async sair() {
-    if (!confirm('Sair da conta neste aparelho? Seus documentos continuam aqui. Para ver os links de novo, entre com o mesmo e-mail.')) return;
+    await nuvem.sincroniza().catch(() => {});
+    const falta = await nuvem.quantoFalta();
+    if (!confirm(`Sair da conta neste aparelho? Os documentos continuam salvos na conta e saem daqui. Para ver de novo, entre com o mesmo e-mail.${falta ? ' O que ainda não foi salvo na conta continua só neste aparelho.' : ''}`)) return;
     await nuvem.sai();
     recado('Você saiu da conta.');
     return true;
   },
+  async 'sem-conta'() {
+    if (!confirm('Usar sem conta? Os documentos deste aparelho ficam aqui, sem os links.')) return;
+    await nuvem.esquece();
+    return true;
+  },
+  async 'conta-vista'(el) { await db.guardaConfig('avisoDaConta', true); el.closest('.aviso').remove(); },
   async 'sair-dos-outros'() {
     if (!confirm('Sair da conta em todos os outros aparelhos?')) return;
     await nuvem.saiDosOutros();
@@ -283,7 +326,7 @@ export const acoes = {
   },
   async 'apagar-do-servidor'() {
     const ativo = pro() ? ' O tempo do Pro que resta também se perde.' : '';
-    if (!confirm(`Apagar do servidor todos os seus links, a conta e os dados deles? Os links param de abrir e isso não tem volta.${ativo} Os documentos deste aparelho ficam.`)) return;
+    if (!confirm(`Apagar do servidor a sua conta, com todos os documentos e links? Os links param de abrir e isso não tem volta.${ativo} Os documentos deste aparelho ficam.`)) return;
     await nuvem.apagaTudo();
     recado('Tudo apagado do servidor.');
     return true;
