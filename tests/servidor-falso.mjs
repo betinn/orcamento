@@ -80,9 +80,15 @@ createServer(async (req, res) => {
   const url = new URL(req.url, SITE);
   const padrao = { 'Content-Security-Policy': CSP, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-cache', 'Referrer-Policy': 'strict-origin-when-cross-origin' };
   if (url.pathname === '/evento') { res.writeHead(204); return res.end(); }
-  if (/^\/(api|o)\//.test(url.pathname)) {
-    const p = request({ host: '127.0.0.1', port: PORTA_API, method: req.method, path: req.url, headers: { ...req.headers, 'x-forwarded-for': '203.0.113.9' } }, (r) => {
-      res.writeHead(r.statusCode, { ...padrao, 'Referrer-Policy': 'no-referrer', ...r.headers });
+  const [, area, resto] = /^\/(api|o)\/([\w/-]*)$/.exec(url.pathname) || [];
+  if (area) {
+    const headers = { ...req.headers, 'x-forwarded-for': '203.0.113.9' };
+    const p = request({ host: '127.0.0.1', port: PORTA_API, method: req.method, path: `/${area}/${resto}?${url.searchParams}`, headers }, (r) => {
+      const saida = { ...padrao, 'Referrer-Policy': 'no-referrer' };
+      for (const nome of ['Content-Type', 'Cache-Control', 'X-Robots-Tag', 'Retry-After']) if (r.headers[nome.toLowerCase()]) saida[nome] = r.headers[nome.toLowerCase()];
+      // A API só manda de volta para o próprio site.
+      if (r.headers.location) { const volta = new URL(r.headers.location, SITE); saida.Location = SITE + volta.pathname + volta.hash; }
+      res.writeHead(r.statusCode, saida);
       r.pipe(res);
     });
     p.on('error', () => { res.writeHead(502); res.end(); });
