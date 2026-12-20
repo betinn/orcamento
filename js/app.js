@@ -498,7 +498,7 @@ const acoes = {
       ...d, situacao: 'aprovado', aprovadoEm: new Date().toISOString(), ...(alterado(d) ? {} : nuvem.comPendencia(d, { op: 'aprovado' })),
     }));
     await desenhaTela();
-    atualiza(true);
+    void atualiza(true);
   },
   async pago() {
     const id = app.dataset.doc;
@@ -516,7 +516,7 @@ const acoes = {
     await desenhaTela();
     recado('Recibo pronto.');
     scrollTo(0, 0);
-    atualiza(true);
+    void atualiza(true);
   },
   // O número do recibo desfeito não volta: se o documento for pago de novo, sai um número novo.
   async 'desfaz-pago'() {
@@ -531,7 +531,7 @@ const acoes = {
     await desenhaTela();
     if (novo) recado('Voltou a ser ' + (novo.situacao === 'aprovado' ? 'aprovado.' : 'orçamento.'));
     scrollTo(0, 0);
-    atualiza(true);
+    void atualiza(true);
   },
   async duplicar() {
     const doc = await db.um('documentos', app.dataset.doc);
@@ -645,7 +645,7 @@ app.addEventListener('change', async (ev) => {
       await nuvem.carrega();
       recado(n === 1 ? '1 documento importado.' : n + ' documentos importados.');
       desenhaTela();
-      atualiza(true);
+      void atualiza(true);
     } catch (erro) {
       recado(erro instanceof SyntaxError ? 'Este arquivo não é um backup do Orçamento e recibo.' : erro.message);
     }
@@ -698,13 +698,13 @@ async function atualiza(agora = false) {
   } catch { /* sem internet: fica a última situação conhecida */ }
 }
 
-addEventListener('hashchange', async () => { await desenhaTela(); scrollTo(0, 0); atualiza(); });
+addEventListener('hashchange', async () => { await desenhaTela(); scrollTo(0, 0); await atualiza(); });
 addEventListener('visibilitychange', () => atualiza());
 addEventListener('online', () => atualiza(true));
 addEventListener('appinstalled', () => evento('instalou'));
 
 await nuvem.carrega();
 await desenhaTela();
-atualiza(true);
+void atualiza(true);
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});

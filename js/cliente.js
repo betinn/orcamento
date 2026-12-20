@@ -127,7 +127,7 @@ function recibo() {
     canvas.setAttribute('role', 'img');
     canvas.setAttribute('aria-label', `Recibo ${v.pago.recibo}, ${brl(v.total)}, ${dataLonga(v.pago.em)}`);
     folha.replaceChildren(canvas);
-  });
+  }).catch(() => folha.remove()); // sem a imagem, o botão de baixar continua
   return cria('div', { class: 'acao' },
     botao('Baixar recibo', 'primario grande', () => baixaPdf('recibo')), folha);
 }
@@ -206,5 +206,5 @@ async function abre() {
 }
 
 // O celular guarda a página ao voltar do checkout pelo botão "voltar": busca de novo.
-addEventListener('pageshow', (ev) => { if (ev.persisted) carrega(); });
-abre();
+addEventListener('pageshow', (ev) => { if (ev.persisted) void carrega(); });
+void abre();

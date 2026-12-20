@@ -22,7 +22,7 @@ https://orcamento.rascunhos.app
 ```
 node --test
 cd api && cargo test && cargo build && cd ..
-node tests/servidor-falso.mjs api/target/debug/orcamento-api teste.db
+node tests/servidor-falso.mjs
 ```
 
 Abra http://localhost:5180. O código de entrada aparece no terminal.

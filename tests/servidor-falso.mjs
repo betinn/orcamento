@@ -1,5 +1,6 @@
 // Ambiente local completo: o site com a CSP de produção e, por trás, a API, com InfinitePay e Brevo de mentira.
-// Uso: node tests/servidor-falso.mjs <caminho do orcamento-api> <arquivo do banco>
+// Uso, depois de `cargo build` em api/: node tests/servidor-falso.mjs
+// Opcionais: CARGO_TARGET_DIR (onde está o build), PORTA_API e ORCAMENTO_BANCO (padrão teste.db).
 // Abra http://localhost:5180. O checkout falso tem os botões para pagar, pagar menos e pagar sem avisar.
 // A última carta enviada fica em http://localhost:5181/cartas.
 
@@ -23,6 +24,7 @@ const corpoDe = async (req) => { const partes = []; for await (const p of req) p
 
 // ---------- InfinitePay e Brevo ----------
 
+const seguro = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 const links = new Map();
 const pagos = new Map();
 const cartas = [];
@@ -35,7 +37,7 @@ createServer(async (req, res) => {
     if (url.pathname === '/links') {
       if (c.handle === 'desligada') return json(res, 404, { error: 'external_checkout_not_enabled' });
       const id = randomUUID();
-      links.set(id, c);
+      links.set(id, { ...c, id });
       return json(res, 200, { url: 'http://127.0.0.1:5181/pagar/' + id });
     }
     if (url.pathname === '/payment_check') {
@@ -55,20 +57,20 @@ createServer(async (req, res) => {
     const t = randomUUID();
     const metodo = modo === 'cartao' ? 'credit_card' : 'pix';
     pagos.set(t, { handle: link.handle, order_nsu: link.order_nsu, amount: modo === 'menos' ? 100 : valor, metodo });
-    const avisa = () => fetch(link.webhook_url, {
+    const avisa = () => fetch(SITE + '/api/aviso', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ invoice_slug: id, amount: valor, paid_amount: valor, capture_method: metodo, transaction_nsu: t, order_nsu: link.order_nsu, receipt_url: 'x', items: link.items }),
     }).catch(() => {});
-    if (modo !== 'sem-aviso') { await avisa(); avisa(); }
-    const volta = new URL(link.redirect_url);
-    for (const [k, v] of Object.entries({ receipt_url: 'https://recibo', order_nsu: link.order_nsu, slug: id, capture_method: metodo, transaction_nsu: t })) volta.searchParams.set(k, v);
-    res.writeHead(302, { Location: url.searchParams.get('volta') === 'nao' ? '/pagar/' + id : volta.href });
+    if (modo !== 'sem-aviso') { await avisa(); await avisa(); }
+    const volta = new URL('/api/volta', SITE);
+    for (const [k, v] of Object.entries({ receipt_url: 'https://recibo', order_nsu: link.order_nsu, slug: link.id, capture_method: metodo, transaction_nsu: t })) volta.searchParams.set(k, v);
+    res.writeHead(302, { Location: url.searchParams.get('volta') === 'nao' ? '/pagar/' + link.id : volta.href });
     return res.end();
   }
   res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-  const b = (modo, nome) => `<p><a id="${modo}" href="/feito/${id}?modo=${modo}" style="display:block;padding:16px;background:#0a7;color:#fff;border-radius:10px;text-decoration:none;text-align:center">${nome}</a></p>`;
+  const b = (modo, nome) => `<p><a id="${modo}" href="/feito/${link.id}?modo=${modo}" style="display:block;padding:16px;background:#0a7;color:#fff;border-radius:10px;text-decoration:none;text-align:center">${nome}</a></p>`;
   res.end(`<!doctype html><meta name=viewport content="width=device-width"><title>Checkout falso</title><body style="font:17px sans-serif;max-width:420px;margin:40px auto;padding:0 20px">
-    <p>InfinitePay de mentira, só para teste</p><h1>R$ ${(valor / 100).toFixed(2).replace('.', ',')}</h1><p>${link.items[0].description.replace(/</g, '&lt;')} · $${link.handle.replace(/</g, '&lt;')}</p>
+    <p>InfinitePay de mentira, só para teste</p><h1>R$ ${(valor / 100).toFixed(2).replace('.', ',')}</h1><p>${seguro(link.items[0].description)}</p>
     ${b('pix', 'Pagar com Pix')}${b('cartao', 'Pagar com cartão')}${b('menos', 'Pagar só R$ 1,00')}${b('sem-aviso', 'Pagar sem aviso ao servidor')}`);
 }).listen(5181, '127.0.0.1');
 
@@ -96,16 +98,14 @@ createServer(async (req, res) => {
   } catch { res.writeHead(404, padrao); res.end('404'); }
 }).listen(5180, '127.0.0.1');
 
-const [, , binario, banco] = process.argv;
-if (binario) {
-  const api = spawn(binario, [], {
-    stdio: 'inherit',
-    env: {
-      ...process.env, ORCAMENTO_DESENVOLVIMENTO: '1', ORCAMENTO_BANCO: banco || 'teste.db', ORCAMENTO_SITE: SITE, ORCAMENTO_ESCUTA: '127.0.0.1:' + PORTA_API,
-      ORCAMENTO_INFINITEPAY: 'http://127.0.0.1:5181', ORCAMENTO_BREVO: 'http://127.0.0.1:5181', ORCAMENTO_BREVO_CHAVE: 'de-mentira', ORCAMENTO_PRO_TAG: 'pro-de-teste',
-    },
-  });
-  api.on('exit', (c) => process.exit(c ?? 1));
-  for (const s of ['SIGINT', 'SIGTERM']) process.on(s, () => { api.kill(); process.exit(0); });
-}
+const binario = join(process.env.CARGO_TARGET_DIR || join(RAIZ, 'api', 'target'), 'debug', 'orcamento-api');
+const api = spawn(binario, [], {
+  stdio: 'inherit',
+  env: {
+    ORCAMENTO_BANCO: 'teste.db', ...process.env, ORCAMENTO_DESENVOLVIMENTO: '1', ORCAMENTO_SITE: SITE, ORCAMENTO_ESCUTA: '127.0.0.1:' + PORTA_API,
+    ORCAMENTO_INFINITEPAY: 'http://127.0.0.1:5181', ORCAMENTO_BREVO: 'http://127.0.0.1:5181', ORCAMENTO_BREVO_CHAVE: 'de-mentira', ORCAMENTO_PRO_TAG: 'pro-de-teste',
+  },
+});
+api.on('exit', (c) => process.exit(c ?? 1));
+for (const s of ['SIGINT', 'SIGTERM']) process.on(s, () => { api.kill(); process.exit(0); });
 console.log('site em ' + SITE);
